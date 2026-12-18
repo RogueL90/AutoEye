@@ -203,6 +203,18 @@ def review(owner: Owner, sid: str, body: service.Review, key: Key):
     return service.review_sighting(owner, sid, body.model_dump(), key)
 
 
+@router.get("/cases/{cid}/exports")
+def packets(owner: Owner, cid: str, page: Paging):
+    with db.read() as tx:
+        owned_case(tx, owner, cid)
+        rows = tx.execute(
+            """SELECT id,state,created_at FROM exports WHERE owner_id=? AND case_id=?
+               ORDER BY created_at DESC,id""",
+            (owner, cid),
+        )
+        return page.select([dict(r) for r in rows])
+
+
 @router.post("/cases/{cid}/exports", status_code=202)
 def export(owner: Owner, cid: str, body: exports.Selection):
     with db.tx() as tx:

@@ -1,4 +1,6 @@
 <script setup>
+import UiButton from '../../../ui/kit/UiButton.vue'
+import UiSelect from '../../../ui/kit/UiSelect.js'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import city from '../../../data/local_data/neighborhoods/san-francisco.json'
 import { request } from './client.js'
@@ -104,7 +106,7 @@ onUnmounted(() => {
       {{ catalog.stale ? 'Last available list' : 'List fetched' }}
       {{ when(catalog.fetched_at) }}</small
     >
-    <p role="alert" v-if="error">{{ error }} <button @click="load">Retry</button></p>
+    <p role="alert" v-if="error">{{ error }} <UiButton @click="load">Retry</UiButton></p>
     <svg viewBox="0 0 640 606" aria-label="Camera locations in San Francisco" @click="pick">
       <path
         v-for="r of regions"
@@ -170,19 +172,19 @@ onUnmounted(() => {
     <div class="legend"><span>Camera</span><span>Observation</span><span>Selected pin</span></div>
     <small v-if="store.point"
       >{{ store.point.lat }}, {{ store.point.lon }}
-      <button @click="store.point = null">Clear pin</button></small
+      <UiButton @click="store.point = null">Clear pin</UiButton></small
     >
     <label
-      >Choose a camera<select :value="chosen" @change="choose($event.target.value)"
+      >Choose a camera<UiSelect :model-value="chosen" @change="choose($event.target.value)"
         ><option value="">Select a marker or location</option
-        ><option v-for="r in rows" :key="r.id" :value="r.id">{{ r.name }}</option></select
+        ><option v-for="r in rows" :key="r.id" :value="r.id">{{ r.name }}</option></UiSelect
       ></label
     >
     <template v-if="camera">
-      <button :disabled="loading" @click="view">{{
+      <UiButton :disabled="loading" @click="view">{{
         loading ? 'Loading…' : image ? 'Refresh still' : 'View latest still'
-      }}</button>
-      <button v-if="image" @click="choose(chosen)">Hide</button>
+      }}</UiButton>
+      <UiButton v-if="image" @click="choose(chosen)">Hide</UiButton>
       <p v-if="failed" role="alert">The camera preview is unavailable.</p>
       <img v-if="image" :src="image" :alt="camera.name" />
       <small v-if="image">Provider update · {{ modified ? when(modified) : 'Time unknown' }}</small>

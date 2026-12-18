@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 const root = resolve('src/autoeye/recovery/local')
 await build({
   root,
+  base: './',
   configFile: false,
   plugins: [vue()],
   resolve: {

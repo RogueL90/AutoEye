@@ -7,6 +7,7 @@ import importlib
 import logging
 
 from fastapi import APIRouter, FastAPI, Request
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__, config
@@ -38,6 +39,10 @@ def create_app() -> FastAPI:
     config.load_env()
     app = FastAPI(title="AutoEye", version=__version__, openapi_url=f"{PREFIX}/openapi.json",
                   docs_url=f"{PREFIX}/docs", redoc_url=None)
+    if config.get_bool("AE_LOCAL_WORKSPACE"):
+        from .recovery.workspace import lifespan
+
+        app.router.lifespan_context = lifespan
     errors.install(app)
 
     from .platform.routes import router as platform_router
@@ -53,6 +58,17 @@ def create_app() -> FastAPI:
         router = _domain_router(name)
         if router is not None:
             app.include_router(router, prefix=PREFIX)
+
+    # Keep the AutoEye entry on the same origin as the session and event stream.
+    ui = config.REPO_ROOT / "src" / "autoeye" / "recovery" / "local" / "dist"
+    assets = StaticFiles(directory=ui, check_dir=False)
+
+    @app.get(PREFIX + "/recovery/ui/{asset:path}", include_in_schema=False)
+    async def recovery_ui(asset: str, request: Request):
+        # The team starts the API before Vite finishes building the client.
+        if not (ui / "index.html").is_file():
+            raise ApiError(503, "build_required", "Run npm run build:recovery to build the owner UI.")
+        return await assets.get_response(asset or "index.html", request.scope)
 
     @app.api_route(PREFIX + "/{rest:path}", methods=["GET", "POST", "PATCH", "DELETE", "PUT"],
                    include_in_schema=False)

@@ -15,18 +15,30 @@ The local chat check uses the Fetch SDK dispatcher in process. It does not start
 
 ## Connected local workspace
 
-After installing the dependencies above, run these commands from the repository root.
+After installing the dependencies above, run this command from the repository root.
 
 ```sh
-npm run build:recovery
-python -m autoeye.recovery.workspace
+npm run recovery
 ```
 
-Open http://127.0.0.1:8100/ and sign in with the private code in `.autoeye/recovery-login.txt` or the configured `AE_LOGIN_CODE`. The launcher binds to loopback, uses the shared AutoEye API and SQLite under `AE_ROOT`, and starts Geo, Vision, Privacy and Evidence locally. It creates an empty owner workspace on first use. There is no replay import. Run it separately from the shared launcher. Stop it with Ctrl+C before starting the shared launcher on the same database.
+Open http://127.0.0.1:8100/ and sign in with the private code in `.autoeye/recovery-login.txt` or the configured `AE_LOGIN_CODE`. The launcher binds to loopback, uses the shared AutoEye API and SQLite under `AE_ROOT`, and starts Geo, Vision, Notification, Privacy and Evidence locally. It creates an empty owner workspace on first use. There is no replay import. Run it separately from the shared launcher. Stop it with Ctrl+C before starting the shared launcher on the same database.
 
 The map uses the [repository Caltrans adapter](../../server/providers/cctv/sources.js) and the [DataSF neighborhood boundaries](../../src/data/local_data/neighborhoods/SOURCE.md). The adapter requests the [District 4 catalog](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm). The recovery view keeps cameras inside the San Francisco map bounds, refreshes the list every 15 minutes and marks cached data stale on failure. The preview button requests one provider JPEG through the owner API. Provider update time describes the file, which may be delayed. No camera frame is archived, analyzed or added to a case. The preview request sends no private location or case fields to Caltrans.
 
 Use **New case** to supply an authorized reference, time and point. Add private footage or issue an invitation. Without a separate HTTPS upload origin, links work on this computer only. The local viewer uses owner sessions, CSRF and server events. It processes only uploaded files. For unknown photos, the centered comparison checks geometric consistency and color similarity. Such a lead requires manual inspection and cannot generate a strong alert. An accepted observation still needs verified masking before export. Only the reviewed synthetic stills have approved masks. Paired chat and camera monitoring require separate team services.
+
+## Shared launch and verification
+
+For the shared app, start `python scripts/ae.py up --mode live --no-agents` and run `npm run dev` in a second terminal. Open http://localhost:4173/?autoeye=1. The ordinary map remains at the root. Without agent processes, AutoEye runs the recovery workers in the API, skips camera dispatch and keeps notifications in the owner workspace. It never enqueues these alerts for external delivery. Use the configured login code or the same private file as above.
+
+For a repeatable check, use only the synthetic images in `fixtures/recovery`.
+
+1. Create a case with `rear.jpg`, select both visible features and supply a past time and a San Francisco point.
+2. Create an invitation and open the link in a separate browser session. Contribute `exit-01.jpg` and revoke the invitation.
+3. Add `exit-02.jpg` as private footage. Inspect the two candidates, the matched attributes and the masked alert. Accept the matching sighting.
+4. Open **Review evidence**, prepare previews, inspect the frames and approve the packet. Download the ZIP. Reload the case and reopen the packet under **Previous packets**.
+
+The paired gateway supports confirmed Guard drafts, owner-scoped sighting review, pause, resume and close. Dashboard links for cases, observations, masked previews and exports resolve once after sign-in. The local tests use a simulated chat transport. Actual chat delivery needs a separately configured agent and verified binding.
 
 ## Integration
 

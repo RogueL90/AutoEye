@@ -1,5 +1,7 @@
 <script setup>
+import UiButton from '../../ui/kit/UiButton.vue'
 import { ref, onBeforeUnmount } from 'vue'
+import { t } from '../../i18n/index.js'
 import { useAutoEye } from '../store.js'
 import { request, contentUrl } from '../client.js'
 import { save, useRefresh, when, collection, pin } from './helpers.js'
@@ -51,7 +53,7 @@ function show(start, label, accuracy) {
     label.toLowerCase()
   const features = [
     pin(start, 'start', { label, accuracy }),
-    pin(end, item.value.id, { label: 'Observed here', observed_at: item.value.observed_at }),
+    pin(end, item.value.id, { label: t('Observed'), observed_at: item.value.observed_at }),
   ]
   if (accuracy) {
     const ring = Array.from({ length: 49 }, (_, i) => [
@@ -60,7 +62,7 @@ function show(start, label, accuracy) {
     ])
     features.push({
       type: 'Feature',
-      properties: { label: 'Location accuracy' },
+      properties: { label: `${t('Radius')} · ${Math.round(accuracy)} m` },
       geometry: { type: 'Polygon', coordinates: [ring] },
     })
   }
@@ -81,8 +83,8 @@ function locate() {
 </script>
 <template>
   <section class="ae-recovery">
-    <button @click="store.go('recovery', { caseId: store.caseId })">← Recovery</button>
-    <p v-if="error" role="alert">{{ error }} <button @click="refresh">Retry</button></p>
+    <UiButton @click="store.go('recovery', { caseId: store.caseId })">← Recovery</UiButton>
+    <p v-if="error" role="alert">{{ error }} <UiButton @click="refresh">Retry</UiButton></p>
     <template v-if="item">
       <header>
         <span>{{ item.camera_id || item.source_kind }} · {{ item.state }}</span>
@@ -128,20 +130,20 @@ function locate() {
         >
       </div>
       <div class="ae-line" v-if="store.localWorkspace">
-        <button :disabled="busy || item.state === 'accepted'" @click="decide('accepted')"
-          >Accept sighting</button
+        <UiButton :disabled="busy || item.state === 'accepted'" @click="decide('accepted')"
+          >Accept sighting</UiButton
         >
-        <button :disabled="busy || item.state === 'dismissed'" @click="decide('dismissed')"
-          >Dismiss sighting</button
+        <UiButton :disabled="busy || item.state === 'dismissed'" @click="decide('dismissed')"
+          >Dismiss sighting</UiButton
         >
       </div>
       <small>{{ when(item.observed_at, item.time_basis) }} · {{ item.time_basis }}</small>
       <template v-if="item.point">
-        <button class="ae-primary" @click="locate">Show from my location</button>
-        <button v-if="store.point" @click="show(store.point, 'Selected pin')"
-          >Use selected pin</button
+        <UiButton class="ae-primary" @click="locate">Show from my location</UiButton>
+        <UiButton v-if="store.point" @click="show(store.point, 'Selected pin')"
+          >Use selected pin</UiButton
         >
-        <button @click="show(origin, 'Reported place')">Use reported place</button>
+        <UiButton @click="show(origin, 'Reported place')">Use reported place</UiButton>
         <p role="status">{{ notice }}</p>
       </template>
       <p v-else>Location unavailable</p>

@@ -12,6 +12,7 @@ import logging
 import uuid
 from zoneinfo import ZoneInfo
 
+from .. import config
 from ..core import db, events
 from ..core.util import iso, later, now, parse_iso, uid
 from . import links, pairing
@@ -77,7 +78,8 @@ def render(tx, owner_id: str, intent: dict) -> str:
                 f"camera flags describe what was seen, not who was driving.\n\n{actions}")
     if kind == "sighting":
         facts = _sighting_facts(tx, owner_id, intent.get("sighting_id"))
-        lines = [f"### {title}", f"Observed {facts.get('where') or 'at a camera in the search area'}, {when}{clock}."]
+        timing = f"Received {when}" if basis == "received" else f"Observed {when}{clock}"
+        lines = [f"### {title}", f"{timing} · {facts.get('where') or 'location unknown'}."]
         if facts.get("matched"):
             lines.append("Matches: " + ", ".join(facts["matched"]) + ".")
         if facts.get("conflicts"):
@@ -127,7 +129,7 @@ def stage_alert(tx, owner_id: str, intent: dict) -> dict:
          intent.get("watch_id"), intent.get("case_id"), intent.get("incident_id"), intent.get("sighting_id"),
          intent.get("observed_at"), intent.get("time_basis", "unknown"), intent.get("preview_id"), message, ts, ts),
     )
-    bindings = tx.execute(
+    bindings = [] if config.get_bool("AE_LOCAL_WORKSPACE") else tx.execute(
         "SELECT id FROM asi_bindings WHERE owner_id=? AND state='verified' AND allow_alerts=1", (owner_id,)
     ).fetchall()
     for b in bindings:
@@ -142,7 +144,7 @@ def stage_alert(tx, owner_id: str, intent: dict) -> dict:
 
 
 def queue_followup(tx, owner_id: str, alert_id: str, body: str, effect: str) -> None:
-    for b in tx.execute("SELECT id FROM asi_bindings WHERE owner_id=? AND state='verified' AND allow_alerts=1",
+    for b in tx.execute("SELECT id FROM asi_bindings WHERE owner_id=? AND state='verified' AND allow_alerts=1 AND allow_photos=1",
                         (owner_id,)).fetchall():
         ts = iso()
         tx.execute(
@@ -255,6 +257,16 @@ async def handle_alert_deliver(job, ctx) -> dict:
     intent = AlertIntent.model_validate(job.payload).model_dump()
     with db.tx() as tx:
         alert = stage_alert(tx, job.owner_id, intent)
+        if intent["kind"] == "sighting":
+            from ..recovery.common import queue
+            from ..recovery.ingest import sighting
+
+            lead = sighting(tx, job.owner_id, intent["sighting_id"])
+            if intent["case_id"] != lead["case_id"] or intent["ref_id"] != lead["id"]:
+                raise ValueError("Sighting does not belong to this alert")
+            queue(tx, job.owner_id, "privacy", "privacy.preview",
+                  {"alert_id": alert["id"], "media_id": lead["frame_id"]},
+                  f"preview:{alert['id']}", parent=job)
         ctx.finish(tx, {"alert_id": alert["id"]})
     return {"alert_id": alert["id"]}
 
@@ -281,6 +293,27 @@ async def handle_alert_preview(job, ctx) -> dict:
         if alert is None:
             ctx.finish(tx, {"skipped": "unknown alert"})
             return {"skipped": "unknown alert"}
+        if alert["kind"] == "sighting":
+            if p.get("preview_id"):
+                from ..recovery.privacy import POLICY
+
+                approved = tx.execute(
+                    """SELECT 1 FROM preview_checks p JOIN sightings s ON p.source_media_id=s.frame_id
+                       JOIN media m ON m.id=p.derivative_id AND m.owner_id=p.owner_id
+                       WHERE s.id=? AND s.case_id=? AND s.owner_id=? AND p.owner_id=s.owner_id
+                       AND p.status='approved' AND p.derivative_id=? AND p.expires_at>? AND p.policy_version=?
+                       AND m.state='ready' AND m.redaction='masked' AND m.sha256=p.sha256""",
+                    (alert["sighting_id"], alert["case_id"], job.owner_id, p["preview_id"], iso(), POLICY)
+                ).fetchone()
+                if not approved:
+                    raise ValueError("Unverified preview")
+            tx.execute("UPDATE alerts SET preview_id=?,updated_at=?,version=version+1 WHERE id=?",
+                       (p.get("preview_id"), iso(), alert["id"]))
+            events.emit(tx, owner_id=job.owner_id, name="alert.updated", entity_id=alert["id"],
+                        data={"alert_id": alert["id"], "case_id": alert["case_id"]})
+        if config.get_bool("AE_LOCAL_WORKSPACE"):
+            ctx.finish(tx, {"alert_id": alert["id"], "image": bool(p.get("preview_id"))})
+            return {"alert_id": alert["id"]}
         b = tx.execute("SELECT * FROM asi_bindings WHERE owner_id=? AND state='verified' AND allow_photos=1",
                        (job.owner_id,)).fetchone()
         if p.get("preview_id") and b is not None:

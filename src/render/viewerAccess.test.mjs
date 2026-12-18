@@ -141,12 +141,17 @@ test('the record is sorted, with positive counts', () => {
 
 test('the record only shrinks', (t) => {
   // As for the Cesium list: only the record's confirmed absence on
-  // origin/main (before it lands) skips this.
+  // the default branch (before it lands) skips this.
   const git = (...args) =>
     execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' });
-  const base = git('merge-base', 'HEAD', 'origin/main').trim();
+  // AutoEye's default branch contains plans only. Its code base is A's integration branch.
+  const upstream =
+    git('branch', '-r', '--list', 'origin/main').trim() ||
+    git('branch', '-r', '--list', 'origin/ae/a-integration').trim() ||
+    'origin/HEAD';
+  const base = git('merge-base', 'HEAD', upstream).trim();
   if (!git('ls-tree', '--name-only', base, '--', BASELINE).trim()) {
-    t.skip(`${BASELINE} is not on origin/main yet`);
+    t.skip(`${BASELINE} is not on ${upstream} yet`);
     return;
   }
   const before = JSON.parse(git('show', `${base}:${BASELINE}`));

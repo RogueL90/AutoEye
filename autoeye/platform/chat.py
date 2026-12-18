@@ -116,7 +116,10 @@ def private(binding: dict, text: str) -> str:
     if intent in ("pause", "resume", "close_case"):
         return _case_action(owner, intent, text)
     if intent == "prepare_report":
-        return "Report preparation opens on the dashboard after you review leads. " + _show_map(binding)
+        ctx = delivery.latest_context(owner)
+        if ctx and ctx["case_id"]:
+            return "Review your evidence in AutoEye. " + _link(binding, {"view": "export", "case_id": ctx["case_id"]})
+        return "Start a recovery case before preparing evidence."
     if draft is not None:
         return _add_to_draft(draft, text)
     return _menu()
@@ -185,8 +188,18 @@ def _what_happened(owner) -> str:
         from ..recovery import service as recovery
 
         summary = recovery.case_summary(owner, ctx["case_id"])
-        facts = summary.get("facts", summary) if isinstance(summary, dict) else summary
-        return "**What happened**\n" + "\n".join(f"- {f}" for f in (facts if isinstance(facts, list) else [facts]))
+        lines = ["**What happened**"]
+        for fact in summary["facts"]:
+            basis = fact["time_basis"]
+            when = delivery.local_time(fact.get("observed_at"))
+            if basis == "received":
+                when = f"received {when}"
+            if fact.get("source") == "possible visual match":
+                label = f"Possible sighting ({fact['state']})"
+            else:
+                label = "Last seen" if fact.get("id") == ctx["case_id"] else "Case note"
+            lines.append(f"- {label} · {when}")
+        return "\n".join(lines)
     from ..parking import read as parking_read
 
     with db.read() as rd:
@@ -268,11 +281,11 @@ def _confirm_recovery(binding, draft) -> str:
     fields = loads(draft["fields_json"], {})
     if not fields.get("watch_id"):
         return _recap(fields)
-    body = {"watch_id": fields["watch_id"], "incident_id": fields["incident_id"], "owner_ack": True}
-    case = recovery.create_case(owner, body, f"chat-draft:{draft['id']}")  # same key on retry → same case
-    with db.tx() as tx:
-        tx.execute("UPDATE asi_drafts SET state='confirmed', result_ref=?, updated_at=? WHERE id=?",
-                   (case["id"], iso(), draft["id"]))
+    validated = recovery.validate_draft(owner, draft["id"], draft["version"])
+    if validated["missing"]:
+        return "Please complete the missing recovery details in AutoEye before confirming."
+    body = {"owner_ack": True, "draft_version": validated["version"]}
+    case = recovery.create_case(owner, body, f"chat-draft:{draft['id']}", draft_id=draft["id"])
     link = _link(binding, {"view": "pin", "case_id": case["id"]})
     return (f"**Recovery case started.** Searching from {delivery.local_time(case.get('last_seen_at'))}. "
             f"Possible sightings will arrive here for your review. Map: {link}")
@@ -284,8 +297,14 @@ def _review(owner, state) -> str:
         return "Which sighting? I don't see one waiting for review."
     from ..recovery import service as recovery
 
-    recovery.review_sighting(owner, ctx["sighting_id"], {"state": state, "version": None},
-                             f"chat:{ctx['id']}:{state}")
+    from ..recovery.ingest import sighting
+
+    with db.read() as rd:
+        lead = sighting(rd, owner, ctx["sighting_id"])
+    if lead["state"] != "pending":
+        return "That sighting was already reviewed. Open AutoEye to change the review."
+    recovery.review_sighting(owner, lead["id"], {"state": state, "version": lead["version"]},
+                             f"chat:{ctx['id']}:{state}:{lead['version']}")
     return "Marked **relevant**. The search will prioritise around it." if state == "accepted" else \
         "Dismissed. It won't be used as a lead."
 
@@ -299,5 +318,10 @@ def _case_action(owner, intent, text) -> str:
     from ..recovery import service as recovery
 
     state = {"pause": "paused", "resume": "searching", "close_case": "closed"}[intent]
-    recovery.update_case(owner, ctx["case_id"], {"state": state}, f"chat:{ctx['case_id']}:{state}:{ctx['id']}")
+    from ..recovery.ingest import owned_case
+
+    with db.read() as rd:
+        version = owned_case(rd, owner, ctx["case_id"])["version"]
+    recovery.update_case(owner, ctx["case_id"], {"state": state, "version": version},
+                         f"chat:{ctx['case_id']}:{state}:{version}")
     return f"Case is now **{state}**."

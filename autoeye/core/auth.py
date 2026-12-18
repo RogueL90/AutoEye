@@ -35,6 +35,8 @@ def session_secret() -> str:
 
 def allowed_origins() -> set[str]:
     origins = {config.get("AE_ORIGIN", "http://localhost:4173").rstrip("/")}
+    if config.get_bool("AE_LOCAL_WORKSPACE"):
+        origins.update({"http://localhost:4173", "http://127.0.0.1:4173"})
     https = config.get("AE_OWNER_HTTPS_ORIGIN").rstrip("/")
     if https:
         origins.add(https)

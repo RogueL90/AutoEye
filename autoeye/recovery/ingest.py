@@ -119,5 +119,16 @@ def sighting(tx, owner, sid):
         (owner, sid),
     ).fetchone()
     item = wire(row)
+    if item["state"] == "pending":
+        alert = tx.execute(
+            """SELECT a.message,p.status,p.derivative_id FROM alerts a LEFT JOIN preview_checks p
+               ON p.owner_id=a.owner_id AND p.derivative_id=a.preview_id AND p.source_media_id=? AND p.expires_at>?
+               WHERE a.owner_id=? AND a.context_type='case' AND a.context_id=? AND a.ref_id=?
+               AND a.kind='sighting' ORDER BY a.created_at DESC LIMIT 1""",
+            (item["frame_id"], now(), owner, item["case_id"], sid),
+        ).fetchone()
+        if alert:
+            item["alert"] = alert["message"]
+            item["preview_id"] = alert["derivative_id"] if alert["status"] == "approved" else None
     item["observed_at"] = timestamp(item["observed_at"], item["offset_ms"])
     return item

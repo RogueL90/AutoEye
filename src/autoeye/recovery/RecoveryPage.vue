@@ -1,4 +1,7 @@
 <script setup>
+import UiButton from '../../ui/kit/UiButton.vue'
+import UiSelect from '../../ui/kit/UiSelect.js'
+import UiCheckbox from '../../ui/kit/UiCheckbox.vue'
 import { ref, onBeforeUnmount, watch } from 'vue'
 import { useAutoEye } from '../store.js'
 import { contentUrl } from '../client.js'
@@ -29,6 +32,7 @@ const { refresh, error } = useRefresh(async (signal) => {
       ? await list('/cases/' + currentCase.id + '/sources', signal)
       : []
   return () => {
+    if (store.localWorkspace && currentCase && !store.caseId) store.caseId = currentCase.id
     sources.value = files
     cases.value = all
     current.value = currentCase
@@ -131,7 +135,7 @@ async function draftInput(event) {
       >
       <h2>Vehicle recovery</h2>
     </header>
-    <p v-if="error" role="alert">{{ error }} <button @click="refresh">Retry</button></p>
+    <p v-if="error" role="alert">{{ error }} <UiButton @click="refresh">Retry</UiButton></p>
     <div v-if="store.draftId" class="ae-block">
       <label
         >Add a private reference photo<input
@@ -139,7 +143,7 @@ async function draftInput(event) {
           accept="image/png,image/jpeg"
           @change="act(() => draftInput($event))"
       /></label>
-      <button
+      <UiButton
         v-if="store.point"
         @click="
           act(async () => {
@@ -153,15 +157,18 @@ async function draftInput(event) {
         "
       >
         Use selected map pin
-      </button>
+      </UiButton>
     </div>
     <label v-if="cases.length > 1"
       >Case
-      <select :value="current?.id" @change="store.go('recovery', { caseId: $event.target.value })">
+      <UiSelect
+        :model-value="current?.id"
+        @change="store.go('recovery', { caseId: $event.target.value })"
+      >
         <option v-for="entry in cases" :key="entry.id" :value="entry.id">
           {{ when(entry.last_seen_at) }} · {{ entry.state }}
         </option>
-      </select>
+      </UiSelect>
     </label>
     <div v-if="!current && !error && store.localWorkspace" class="ae-block">
       <strong>No cases yet</strong>
@@ -169,7 +176,7 @@ async function draftInput(event) {
         >Create a case with a reference photo and the last reported location. Then add a photo or
         clip to compare.</p
       >
-      <button class="ae-primary" @click="store.go('create')">Create your first case</button>
+      <UiButton class="ae-primary" @click="store.go('create')">Create your first case</UiButton>
     </div>
     <p v-else-if="!current && !error">
       Open a confirmed case from your paired AutoEye conversation in ASI:One.
@@ -204,14 +211,16 @@ async function draftInput(event) {
       </details>
       <h3>Possible sightings · {{ leads.length }}</h3>
       <p v-if="!leads.length">No possible sightings yet.</p>
-      <button
+      <UiButton
         v-for="item in leads"
         :key="item.id"
         class="ae-lead"
         @click="store.go('review', { caseId: current.id, sightingId: item.id })"
       >
-        <img :src="contentUrl(item.crop_id || item.frame_id)" alt="" />
+        <img v-if="item.preview_id" :src="contentUrl(item.preview_id)" alt="Masked preview" />
+        <img v-else-if="!item.alert" :src="contentUrl(item.crop_id || item.frame_id)" alt="" />
         <span
+          ><small v-if="item.alert" role="status">Possible sighting alert</small
           ><b v-if="item.known_weight >= 40"
             >{{ item.score ?? '—' }}% similarity · {{ item.known_weight }} / 100 known</b
           ><b v-else>Limited visual evidence · Review required</b
@@ -221,7 +230,7 @@ async function draftInput(event) {
             {{ item.state }}</small
           ></span
         >
-      </button>
+      </UiButton>
       <div
         v-if="
           store.localWorkspace &&
@@ -231,7 +240,7 @@ async function draftInput(event) {
         class="ae-block"
       >
         <p>Upload window expired.</p>
-        <button :disabled="busy" @click="act(renew)">Reopen uploads</button>
+        <UiButton :disabled="busy" @click="act(renew)">Reopen uploads</UiButton>
       </div>
       <template v-else-if="current.state === 'searching'">
         <details class="ae-block">
@@ -240,7 +249,7 @@ async function draftInput(event) {
             >Share a private, upload-only link. The link works while this search is active, for up
             to one hour.</p
           >
-          <button v-if="!invite" :disabled="busy" @click="act(share)">Create QR code</button>
+          <UiButton v-if="!invite" :disabled="busy" @click="act(share)">Create QR code</UiButton>
           <template v-else>
             <p
               v-if="
@@ -252,7 +261,7 @@ async function draftInput(event) {
             <img class="ae-qr" :src="invite.qr" alt="Scan to contribute footage" />
             <small>Expires {{ when(invite.expires_at) }}</small>
             <div class="ae-line">
-              <button
+              <UiButton
                 @click="
                   act(async () => {
                     await copyLink(invite.url)
@@ -261,8 +270,8 @@ async function draftInput(event) {
                 "
               >
                 Copy link
-              </button>
-              <button :disabled="busy" @click="act(revoke)">Revoke link</button>
+              </UiButton>
+              <UiButton :disabled="busy" @click="act(revoke)">Revoke link</UiButton>
             </div>
           </template>
         </details>
@@ -282,24 +291,23 @@ async function draftInput(event) {
                 v-model="observed"
                 type="datetime-local"
             /></label>
-            <button
+            <UiButton
               v-if="store.point"
               type="button"
               @click="picked = picked ? null : { lat: store.point.lat, lon: store.point.lon }"
             >
               {{ picked ? 'Remove pin' : 'Attach selected map pin' }}
-            </button>
-            <label
-              ><input type="checkbox" v-model="consent" required /> I have permission to share this
-              file.</label
+            </UiButton>
+            <UiCheckbox v-model="consent" :input-attrs="{ required: true }"
+              >I have permission to share this file.</UiCheckbox
             >
-            <button :disabled="busy || !consent || !file">Upload</button>
+            <UiButton type="submit" :disabled="busy || !consent || !file">Upload</UiButton>
           </form>
         </details>
       </template>
-      <button class="ae-primary" @click="store.go('export', { caseId: current.id })">
+      <UiButton class="ae-primary" @click="store.go('export', { caseId: current.id })">
         Review evidence
-      </button>
+      </UiButton>
     </template>
     <p role="status">{{ message }}</p>
   </section>

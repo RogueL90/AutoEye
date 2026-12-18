@@ -189,7 +189,7 @@ def scan(job):
                 "notification",
                 "alert.deliver",
                 {
-                    "kind": "possible_sighting",
+                    "kind": "sighting",
                     "ref_id": lead,
                     "case_id": cid,
                     "sighting_id": lead,

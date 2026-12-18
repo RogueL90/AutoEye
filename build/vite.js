@@ -242,6 +242,9 @@ export function createBrowserViteConfig({
           '*.{crt,pem}',
           '**/.git/**',
           '**/ENVIRONMENT',
+          '**/.autoeye/**',
+          '**/.parking-dev/**',
+          '**/.venv/**',
           '**/.gev-logs/**',
           '**/.gev-cache/**',
           // Root-anchored: a bare '**/dist/**' would also deny every

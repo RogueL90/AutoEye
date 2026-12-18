@@ -99,7 +99,12 @@ async def test_recovery_draft_needs_confirmation(signed_in):
     r = await chat.respond(FakeCtx(), SENDER, "No. It's my silver SUV with a black roof rack. Start recovery.")
     assert "Recovery recap (not started yet)" in r.text and "roof rack" in r.text and "confirm" in r.text
     r2 = await chat.respond(FakeCtx(), SENDER, "confirm")
-    assert "couldn't do that yet" in r2.text  # recovery service not merged yet → nothing created
+    assert "Recovery case started" in r2.text
+    with db.read() as tx:
+        draft = tx.execute("SELECT * FROM asi_drafts WHERE owner_id='owner-demo'").fetchone()
+        assert draft["state"] == "confirmed"
+        case = tx.execute("SELECT * FROM cases WHERE id=?", (draft["result_ref"],)).fetchone()
+        assert case["incident_id"] == "event-demo" and case["state"] == "searching"
 
 
 async def test_other_owner_cannot_use_link_and_link_is_single_use(signed_in, client):

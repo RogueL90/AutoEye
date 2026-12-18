@@ -34,6 +34,7 @@ def configure():
     os.environ.update(
         AE_ORIGIN=origin,
         AE_MODE="live",
+        AE_LOCAL_WORKSPACE="true",
         AE_BAND_ENABLED="false",
         AE_ALLOW_REMOTE_MEDIA="false",
         AE_OWNER_HTTPS_ORIGIN="",
@@ -41,6 +42,11 @@ def configure():
     )
     if not config.get("AE_DROP_ORIGIN"):
         os.environ["AE_DROP_ORIGIN"] = origin
+    initialize_owner()
+    return port
+
+
+def initialize_owner():
     config.root().mkdir(mode=0o700, parents=True, exist_ok=True)
     private_value("AE_LOGIN_CODE", "recovery-login.txt")
     private_value("AE_SESSION_SECRET", "recovery-session.key")
@@ -50,21 +56,14 @@ def configure():
             "INSERT OR IGNORE INTO owners(id,name,created_at) VALUES(?,?,?)",
             (auth.DEMO_OWNER, "Local owner", iso()),
         )
-    return port
 
 
 async def process_uploads():
-    roles = [worker.Worker(r) for r in (Role.GEO, Role.VISION, Role.PRIVACY, Role.EVIDENCE)]
+    roles = [
+        worker.Worker(r) for r in (Role.GEO, Role.VISION, Role.NOTIFICATION, Role.PRIVACY, Role.EVIDENCE)
+    ]
     try:
         while True:
-            # Only the export handoff is local. Never acknowledge external alerts or camera jobs.
-            with db.tx() as tx:
-                tx.execute(
-                    """UPDATE dispatch SET state='delivered',via='local',updated_at=?
-                  WHERE from_role='evidence' AND to_role='privacy' AND state='pending' AND job_id IN
-                  (SELECT id FROM jobs WHERE role='privacy' AND kind='privacy.redact' AND state='queued')""",
-                    (iso(),),
-                )
             for runner in roles:
                 await runner.tick()
             await asyncio.sleep(0.4)
@@ -87,7 +86,6 @@ def create_workspace():
     from autoeye.api import create_app
 
     app = create_app()
-    app.router.lifespan_context = lifespan
     folder = config.REPO_ROOT / "src" / "autoeye" / "recovery" / "local" / "dist"
     if not (folder / "index.html").exists():
         raise RuntimeError("Build the recovery UI with npm run build:recovery first")

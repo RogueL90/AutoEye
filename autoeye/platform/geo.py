@@ -264,6 +264,7 @@ async def compute_area(owner_id: str, origin: dict, observed_at: str) -> dict:
 
 async def handle_area_compute(job, ctx) -> dict:
     """area.compute {origin, observed_at, case_id?, revision?}: persist, attach (CAS), plan search."""
+    from .. import config
     from ..core import events, jobs
     from ..core.db import tx as transaction
     from ..core.util import dumps, iso, uid
@@ -292,7 +293,8 @@ async def handle_area_compute(job, ctx) -> dict:
         if case_id:
             row = tx.execute("SELECT id FROM areas WHERE case_id=? AND revision=?", (case_id, revision)).fetchone()
             area_id = row["id"]
-            if ingest.attach_area(tx, job.owner_id, case_id, revision, area_id):
+            attached = ingest.attach_area(tx, job.owner_id, case_id, revision, area_id)
+            if attached and not config.get_bool("AE_LOCAL_WORKSPACE"):
                 jobs.handoff(tx, parent=job, role="camera", kind="search.plan",
                              payload={"case_id": case_id, "area_id": area_id, "revision": revision},
                              dedupe=f"search.plan:{case_id}:{revision}", via="fetch")

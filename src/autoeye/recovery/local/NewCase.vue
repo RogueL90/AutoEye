@@ -1,10 +1,14 @@
 <script setup>
+import UiButton from '../../../ui/kit/UiButton.vue'
+import UiCheckbox from '../../../ui/kit/UiCheckbox.vue'
 import { ref, watch } from 'vue'
 import { useAutoEye } from './store.js'
 import { save } from '../helpers.js'
 
 const store = useAutoEye()
 const file = ref(),
+  rack = ref(false),
+  sticker = ref(false),
   lat = ref(),
   lon = ref(),
   when = ref(''),
@@ -28,7 +32,10 @@ async function submit() {
     const data = new FormData()
     data.append('file', file.value)
     const refPhoto = await save('/media', data)
-    const vehicle = await save('/vehicles', { photo_ids: [refPhoto.id], features: [] })
+    const vehicle = await save('/vehicles', {
+      photo_ids: [refPhoto.id],
+      features: [rack.value && 'rack', sticker.value && 'sticker'].filter(Boolean),
+    })
     const record = await save('/cases', {
       vehicle_id: vehicle.id,
       owner_ack: consent.value,
@@ -58,6 +65,15 @@ async function submit() {
         accept="image/jpeg,image/png"
         @change="file = $event.target.files[0]"
     /></label>
+    <fieldset>
+      <legend>Visible features (optional)</legend>
+      <UiCheckbox v-model="rack">Roof rack</UiCheckbox>
+      <UiCheckbox v-model="sticker">Blue sticker</UiCheckbox>
+      <small
+        >Choose only features you can see. Automatic feature checks apply to the reviewed replay
+        images.</small
+      >
+    </fieldset>
     <label
       >Last seen (device time zone)<input type="datetime-local" v-model="when" required
     /></label>
@@ -68,13 +84,12 @@ async function submit() {
     <label
       >Longitude<input type="number" step="any" min="-180" max="180" v-model.number="lon" required
     /></label>
-    <label
-      ><input type="checkbox" required v-model="consent" /> I confirm these details and have
-      permission to use this photo.</label
+    <UiCheckbox v-model="consent" :input-attrs="{ required: true }"
+      >I confirm these details and have permission to use this photo.</UiCheckbox
     >
     <p v-if="error" role="alert">{{ error }}</p>
-    <button class="ae-primary" :disabled="busy || !file || !consent">{{
+    <UiButton class="ae-primary" type="submit" :disabled="busy || !file || !consent">{{
       busy ? 'Saving…' : 'Create case'
-    }}</button>
+    }}</UiButton>
   </form>
 </template>

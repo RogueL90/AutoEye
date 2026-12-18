@@ -2,6 +2,7 @@ import json
 import os
 from datetime import timedelta
 
+from autoeye.config import get_bool
 from autoeye.core import media
 from autoeye.core.errors import ApiError as error
 from autoeye.core.util import dumps, iso, later, parse_iso, uid
@@ -56,6 +57,8 @@ def queue(tx, owner, role, kind, payload, key, *, parent=None, via="fetch"):
     from autoeye.core import jobs
 
     args = dict(role=role, kind=kind, payload=payload, dedupe=key)
+    if parent and get_bool("AE_LOCAL_WORKSPACE"):
+        return jobs.enqueue(tx, owner_id=owner, trace_id=parent.trace_id, parent_id=parent.id, **args)
     if parent:
         return jobs.handoff(tx, parent=parent, via=via, **args)
     return jobs.enqueue(tx, owner_id=owner, trace_id=uid(), **args)

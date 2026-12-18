@@ -31,6 +31,9 @@ def purge(job):
                     (kind, cid, owner),
                 )
             )
+        tx.execute(
+            "DELETE FROM alerts WHERE owner_id=? AND context_type='case' AND context_id=?", (owner, cid)
+        )
         tx.execute("DELETE FROM areas WHERE owner_id=? AND case_id=?", (owner, cid))
         tx.execute("DELETE FROM cases WHERE id=? AND owner_id=?", (cid, owner))
         for mid in mids:

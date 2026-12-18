@@ -45,6 +45,8 @@ test('explicit build inputs preserve browser-only defines, plugin order and loop
   assert.ok(config.server.fs.deny.includes('.env.*'));
   assert.ok(config.server.fs.deny.includes('**/.gev-logs/**'));
   assert.ok(config.server.fs.deny.includes('**/.gev-cache/**'));
+  assert.ok(config.server.fs.deny.includes('**/.autoeye/**'));
+  assert.ok(config.server.fs.deny.includes('**/.parking-dev/**'));
   const root = fileURLToPath(new URL('../../', import.meta.url))
     .replace(/\\/g, '/')
     .replace(/\/$/, '');

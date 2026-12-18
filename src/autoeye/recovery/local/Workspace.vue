@@ -1,6 +1,7 @@
 <script setup>
+import UiButton from '../../../ui/kit/UiButton.vue'
 import { ref, onUnmounted } from 'vue'
-import { request } from './client.js'
+import { request, contentUrl } from './client.js'
 import { useAutoEye, connect } from './store.js'
 import RecoveryPage from '../RecoveryPage.vue'
 import Review from '../Review.vue'
@@ -14,10 +15,29 @@ const session = ref(),
   code = ref(''),
   error = ref(''),
   busy = ref(false)
+const photo = ref()
+let token = new URLSearchParams(location.hash.slice(1)).get('t')
+if (token) history.replaceState(null, '', location.pathname)
+async function openLink() {
+  if (!token) return
+  const target = await request('/open/resolve', { method: 'POST', body: { token } })
+  token = null
+  if (target.view === 'photo' && target.media_id) photo.value = target.media_id
+  else if (target.view === 'observation' && target.sighting_id && target.case_id)
+    store.go('review', { caseId: target.case_id, sightingId: target.sighting_id })
+  else if (target.case_id)
+    store.go(target.view === 'export' ? 'export' : 'recovery', { caseId: target.case_id })
+  else error.value = 'This link requires the parking dashboard.'
+}
 let stop
+function toggleForm() {
+  photo.value = null
+  store.go(store.page === 'create' ? 'recovery' : 'create')
+}
 function clear() {
   stop?.()
   session.value = null
+  photo.value = null
   store.go('recovery')
   store.layers = {}
   store.point = null
@@ -30,8 +50,10 @@ async function login(restore = false) {
       '/session',
       restore ? {} : { method: 'POST', body: { code: code.value } },
     )
+    store.mode = session.value.mode
     code.value = ''
     stop = connect()
+    await openLink()
   } catch (e) {
     if (!restore || e.status !== 401) error.value = e.message
   } finally {
@@ -59,10 +81,10 @@ login(true)
     <nav
       ><strong><i></i> AutoEye <span> / Recovery</span></strong>
       <div v-if="session"
-        ><button @click="store.go(store.page === 'create' ? 'recovery' : 'create')">{{
+        ><UiButton @click="toggleForm">{{
           store.page === 'create' ? 'My cases' : '+ New case'
-        }}</button>
-        <button @click="logout">Sign out</button></div
+        }}</UiButton>
+        <UiButton @click="logout">Sign out</UiButton></div
       ></nav
     >
     <p v-if="error" role="alert">{{ error }}</p>
@@ -75,12 +97,16 @@ login(true)
           required
           autocomplete="current-password"
       /></label>
-      <button class="ae-primary" :disabled="busy || !code">Sign in</button>
+      <UiButton class="ae-primary" type="submit" :disabled="busy || !code">Sign in</UiButton>
       <small
         >Use the code saved on this computer in .autoeye/recovery-login.txt or your configured
         AutoEye login code.</small
       >
     </form>
+    <section v-else-if="photo" class="ae-recovery">
+      <UiButton @click="photo = null">← Recovery</UiButton>
+      <img :src="contentUrl(photo)" alt="Masked alert preview" />
+    </section>
     <div v-else class="layout"
       ><CameraMap /><component :is="pages[store.page]" :key="store.caseId + ':' + store.page"
     /></div>

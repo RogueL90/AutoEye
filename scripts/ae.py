@@ -183,12 +183,24 @@ def up(args) -> int:
     os.environ["AE_MODE"] = args.mode
     from autoeye.core import db
 
-    db.migrate()
+    if args.no_agents:
+        from autoeye.recovery.workspace import initialize_owner
+
+        initialize_owner()
+    else:
+        db.migrate()
     run_dir = config.root() / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "PYTHONPATH": str(REPO)}
     procs: list[tuple[str, subprocess.Popen]] = []
     host, port = config.get("AE_HOST", "127.0.0.1"), config.get("AE_PORT", "8100")
+    if args.no_agents:
+        # Single-process recovery for the local team demo. Keep seeded launches unchanged.
+        env["AE_LOCAL_WORKSPACE"] = "true"
+        env["AE_BAND_ENABLED"] = "false"
+        env["AE_ALLOW_REMOTE_MEDIA"] = "false"
+        if not env.get("AE_DROP_ORIGIN"):
+            env["AE_DROP_ORIGIN"] = env.get("AE_ORIGIN") or "http://localhost:4173"
     procs.append(("api", subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "autoeye.api:app", "--host", host, "--port", port, "--workers", "1"],
         env=env)))

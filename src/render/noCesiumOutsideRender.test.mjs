@@ -2,7 +2,7 @@
  * The ratchet: outside `src/render/cesium/`, only the files on
  * `cesiumAllowList.json` may reach Cesium, and every file on it must still
  * do so. Porting a file to the renderer contract removes it from the list;
- * nothing is ever added (checked against the list on `origin/main`).
+ * nothing is ever added (checked against the list on the default branch).
  *
  * A file reaches Cesium when it:
  * - imports `cesium` or `@cesium/*`, by name or by a path into
@@ -427,11 +427,16 @@ test('the files that name the adapter by design take named exports, never Cesium
 
 test('the allow-list only shrinks', (t) => {
   // Any git failure fails the check: only the list's confirmed absence on
-  // origin/main (before it lands) skips it.
-  const base = git('merge-base', 'HEAD', 'origin/main').trim();
+  // the default branch (before it lands) skips it.
+  // AutoEye's default branch contains plans only. Its code base is A's integration branch.
+  const upstream =
+    git('branch', '-r', '--list', 'origin/main').trim() ||
+    git('branch', '-r', '--list', 'origin/ae/a-integration').trim() ||
+    'origin/HEAD';
+  const base = git('merge-base', 'HEAD', upstream).trim();
   const atBase = git('ls-tree', '--name-only', base, '--', LIST).trim();
   if (!atBase) {
-    t.skip(`${LIST} is not on origin/main yet`);
+    t.skip(`${LIST} is not on ${upstream} yet`);
     return;
   }
   const before = new Set(JSON.parse(git('show', `${base}:${LIST}`)));

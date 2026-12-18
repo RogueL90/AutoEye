@@ -61,6 +61,8 @@ export function useRefresh(load) {
     disposers = [
       'case.updated',
       'source.updated',
+      'alert.created',
+      'alert.updated',
       'sighting.created',
       'sighting.reviewed',
       'area.ready',

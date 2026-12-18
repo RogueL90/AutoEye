@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
+from autoeye.config import get_bool
+
 from .common import (
     digest,
     dumps,
@@ -112,6 +114,9 @@ def draft(tx, owner, did):
         ).fetchone()
     )
     fields = json.loads(row["fields_json"])
+    for source, target in (("point", "origin"), ("observed_at", "last_seen_at")):
+        if fields.get(source) and not fields.get(target):
+            fields[target] = fields[source]
     missing = []
     if fields.get("watch_id") and fields.get("incident_id"):
         ctx = guard(tx, owner, fields)
@@ -317,7 +322,7 @@ def create_case(owner_id, body, key, draft_id=None):
                         {"source_id": sid, "case_id": cid},
                         f"vision.scan:{cid}:{sid}",
                     )
-            elif ctx["through_ms"] > ctx["start_ms"]:
+            elif ctx["through_ms"] > ctx["start_ms"] and not get_bool("AE_LOCAL_WORKSPACE"):
                 queue(
                     tx,
                     owner,
@@ -336,7 +341,16 @@ def create_case(owner_id, body, key, draft_id=None):
         emit(tx, owner, "case.updated", cid, cid, state="searching")
         return case_snapshot(tx, owner, cid)
 
-    return once(owner_id, "create", key, [data, draft_id], create)
+    def confirmed(tx):
+        result = create(tx)
+        if draft_id:
+            tx.execute(
+                "UPDATE asi_drafts SET result_ref=? WHERE id=? AND owner_id=?",
+                (result["id"], draft_id, owner_id),
+            )
+        return result
+
+    return once(owner_id, "create", key, [data, draft_id], confirmed)
 
 
 def review_sighting(owner_id, sighting_id, body, key):

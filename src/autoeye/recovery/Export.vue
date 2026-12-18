@@ -1,10 +1,13 @@
 <script setup>
+import UiButton from '../../ui/kit/UiButton.vue'
+import UiCheckbox from '../../ui/kit/UiCheckbox.vue'
 import { ref } from 'vue'
 import { useAutoEye } from '../store.js'
 import { request, contentUrl } from '../client.js'
 import { save, list, when, useRefresh } from './helpers.js'
 const store = useAutoEye(),
   leads = ref([]),
+  packets = ref([]),
   selected = ref([]),
   summary = ref(''),
   number = ref('')
@@ -14,7 +17,11 @@ const job = ref(),
   busy = ref(false),
   message = ref('')
 const { refresh, error } = useRefresh(async (signal) => {
-  const all = await list('/cases/' + store.caseId + '/sightings?state=accepted', signal)
+  const base = '/cases/' + store.caseId
+  const [all, history] = await Promise.all([
+    list(base + '/sightings?state=accepted', signal),
+    list(base + '/exports', signal),
+  ])
   let current = record.value,
     task = job.value
   if (task) {
@@ -32,7 +39,9 @@ const { refresh, error } = useRefresh(async (signal) => {
   if (current?.id) current = await request('/exports/' + current.id, { signal })
   return () => {
     leads.value = all
+    packets.value = history
     job.value = task
+    if (current?.version !== record.value?.version) confirmed.value = false
     record.value = current
   }
 })
@@ -60,6 +69,16 @@ async function submit(approve) {
     busy.value = false
   }
 }
+function selectLead(id, checked) {
+  selected.value = selected.value.filter((value) => value !== id)
+  if (checked) selected.value.push(id)
+}
+function reopen(id) {
+  confirmed.value = false
+  message.value = ''
+  record.value = { id, state: 'loading' }
+  refresh()
+}
 function resetSelection() {
   record.value = null
   confirmed.value = false
@@ -68,31 +87,42 @@ function resetSelection() {
 </script>
 <template>
   <section class="ae-recovery">
-    <button @click="store.go('recovery', { caseId: store.caseId })">← Recovery</button>
+    <UiButton @click="store.go('recovery', { caseId: store.caseId })">← Recovery</UiButton>
     <header>
       <span>Private export</span>
       <h2>Review evidence</h2>
     </header>
     <p v-if="error || message" role="alert">
-      {{ error || message }} <button @click="refresh">Refresh</button>
+      {{ error || message }} <UiButton @click="refresh">Refresh</UiButton>
     </p>
-    <p v-if="job || ['redacting', 'building'].includes(record?.state)" role="status">
+    <p v-if="job || ['loading', 'redacting', 'building'].includes(record?.state)" role="status">
       Preparing evidence…
     </p>
     <template v-else-if="!record">
+      <section v-if="packets.length">
+        <h3>Previous packets</h3>
+        <UiButton v-for="item in packets" :key="item.id" :disabled="busy" @click="reopen(item.id)">
+          Open packet · {{ item.state }} · {{ when(item.created_at) }}
+        </UiButton>
+      </section>
       <p v-if="!leads.length"
         >Accept a sighting {{ store.localWorkspace ? 'in the review screen' : 'in ASI:One' }} before
         preparing a packet.</p
       >
       <form v-else @submit.prevent="submit(false)">
-        <label v-for="item in leads" :key="item.id" class="ae-lead">
-          <input type="checkbox" v-model="selected" :value="item.id" />
+        <UiCheckbox
+          v-for="item in leads"
+          :key="item.id"
+          class="ae-lead"
+          :model-value="selected.includes(item.id)"
+          @update:model-value="(checked) => selectLead(item.id, checked)"
+        >
           <img :src="contentUrl(item.frame_id)" alt="Reviewed frame" />
           <span
             >{{ item.camera_id || item.source_kind
             }}<small>{{ when(item.observed_at, item.time_basis) }}</small></span
           >
-        </label>
+        </UiCheckbox>
         <label
           >Owner summary<textarea
             rows="3"
@@ -104,8 +134,8 @@ function resetSelection() {
         <label
           >Report number (optional)<input type="text" v-model="number" maxlength="180"
         /></label>
-        <button class="ae-primary" :disabled="busy || !selected.length"
-          >Prepare masked previews</button
+        <UiButton class="ae-primary" type="submit" :disabled="busy || !selected.length"
+          >Prepare masked previews</UiButton
         >
       </form>
     </template>
@@ -115,13 +145,10 @@ function resetSelection() {
         <img :src="contentUrl(mid)" :alt="'Masked frame ' + (i + 1)" />
         <figcaption>Masked frame {{ i + 1 }}</figcaption>
       </figure>
-      <label
-        ><input type="checkbox" v-model="confirmed" /> I checked all frames and approve this
-        packet.</label
-      >
-      <button class="ae-primary" :disabled="!confirmed || busy" @click="submit(true)">
+      <UiCheckbox v-model="confirmed">I checked all frames and approve this packet.</UiCheckbox>
+      <UiButton class="ae-primary" :disabled="!confirmed || busy" @click="submit(true)">
         Approve and build ZIP
-      </button>
+      </UiButton>
     </template>
     <template v-else-if="record.state === 'ready'">
       <strong>Packet ready</strong>
@@ -131,7 +158,7 @@ function resetSelection() {
       >
     </template>
     <p v-else role="alert">Download blocked. {{ record.reason }}</p>
-    <button v-if="record && !job" @click="resetSelection"> Change selection </button>
+    <UiButton v-if="record && !job" @click="resetSelection"> Change selection </UiButton>
     <p>Downloading does not file a police report.</p>
     <a
       href="https://www.sanfranciscopolice.org/get-service/police-reports"
