@@ -7,9 +7,11 @@ Original, computer-rendered test media. No real people, vehicles, registration p
 | west-session.mp4 | 960 × 540 H.264, 25 fps, 40 seconds. A passerby at 7–10 s, a door interaction at 14–17 s, departure at 25–29 s and an empty stall until the end. |
 | front.jpg and rear.jpg | Two independent render angles of the silver SUV with black roof bars and a blue sticker. |
 | exit-01.jpg and exit-02.jpg | A similar vehicle with a bare roof at T+45 s, followed by the roof rack vehicle at T+95 s on the replay clock. |
-| west-secondary.jpg and east.jpg | Preview-only snapshots. They cannot arm a recorder. |
+| west-secondary.jpg | Preview-only snapshot. This camera cannot arm a recorder. |
+| east-session.mp4 | Stationary 40 s replay for the E2 negative control. |
+| reports.json | Synthetic report identifiers and relative occurrence days. A duplicate is intentional. |
 
-The manifest uses meters east and north from each WGS84 lot center. Stalls are 5.6 m × 3 m. The normalized W3 box on the upright main frame is [0.24, 0.31, 0.34, 0.39]. The second angle and east footprint are illustrative estimates. Visibility and the right to record are distinct. W2 has only a partial view.
+The manifest uses meters east and north from each WGS84 lot center. Stalls are 5.6 m × 3 m. The normalized W3 box on the upright main frame is [0.24, 0.31, 0.34, 0.39]. The second angle and east footprint are illustrative estimates. Visibility and the right to record are distinct. W2 is an empty space in a recordable view.
 
 ## Rebuild from original geometry
 

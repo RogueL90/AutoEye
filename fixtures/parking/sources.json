@@ -22,7 +22,7 @@
       "freshness_s": 8, "estimated": false, "calibrated": true,
       "views": [
         {"space_id": "W1", "roi": [0.235,0.01,0.34,0.322], "visible": true},
-        {"space_id": "W2", "roi": [0.795,0.025,0.2,0.36], "visible": true, "record": false},
+        {"space_id": "W2", "roi": [0.795,0.025,0.2,0.36], "visible": true},
         {"space_id": "W3", "roi": [0.24,0.31,0.34,0.39], "visible": true},
         {"space_id": "W4", "roi": [0.235,0.67,0.34,0.32], "visible": true}
       ]
@@ -40,10 +40,10 @@
       ]
     },
     {
-      "id": "east-01", "name": "East · Entrance", "provider": "team", "kind": "snapshot",
-      "asset_ref": "east.jpg", "point": {"lat": 37.7901, "lon": -122.3958},
-      "capabilities": {"preview": true, "record": false, "search": false},
-      "freshness_s": 60, "estimated": true, "calibrated": true,
+      "id": "east-01", "name": "East · Entrance", "provider": "team", "kind": "replay",
+      "asset_ref": "east-session.mp4", "point": {"lat": 37.7901, "lon": -122.3958},
+      "capabilities": {"preview": true, "record": true, "search": false},
+      "freshness_s": 8, "estimated": true, "calibrated": true,
       "views": [{"space_id": "E2", "roi": [0.24,0.31,0.34,0.39], "visible": true}]
     },
     {

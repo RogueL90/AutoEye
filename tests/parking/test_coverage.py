@@ -23,7 +23,7 @@ def catalog(monkeypatch):
 def test_union_ranking_and_preview_only(catalog):
     west, east = coverage.nearby(catalog, {"lat": 37.7901, "lon": -122.3958}, 500)
     assert (west["visible"], west["total"], west["coverage_pct"]) == (6, 8, 75)
-    assert east["coverage_pct"] == 20 and not east["recordable"]
+    assert east["coverage_pct"] == 20 and east["recordable"] == 1
     assert east["distance_m"] == 0
     assert len(coverage.nearby(catalog, east["point"], 50)) == 1
     w3 = west["spaces"][2]
@@ -34,7 +34,7 @@ def test_union_ranking_and_preview_only(catalog):
     assert west["spaces"][-1]["visible"] is None
     assert 200 < west["distance_m"] < 250
     assert west["rank_score"] == pytest.approx(
-        0.65 * 6 / 8 + 0.25 * (1 - west["distance_m"] / 500) + 0.10 * 3 / 8
+        0.65 * 6 / 8 + 0.25 * (1 - west["distance_m"] / 500) + 0.10 * 4 / 8
     )
     assert coverage.refresh(catalog, "lot-west")["coverage_pct"] == 75
 

@@ -51,3 +51,37 @@ with subprocess.Popen(
     encoder.stdin.close()
     if encoder.wait():
         raise SystemExit("FFmpeg failed")
+
+# A quiet, fully recordable negative control, separate from the W3 departure run.
+subprocess.run(
+    [
+        "ffmpeg",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-y",
+        "-loop",
+        "1",
+        "-framerate",
+        "25",
+        "-i",
+        str(source / "east.png"),
+        "-t",
+        "40",
+        "-an",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "100",
+        "-bf",
+        "0",
+        "-crf",
+        "19",
+        "-movflags",
+        "+faststart",
+        str(out / "east-session.mp4"),
+    ],
+    check=True,
+)
