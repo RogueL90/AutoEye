@@ -270,7 +270,7 @@ def create_agent(role: Role, responder: Responder | None = None, on_notice=None)
         raise SystemExit(
             f"{seed_var(role)} is not set. Run `python -m autoeye.agent --seeds {role.value}` first."
         )
-    mode = config.get("AE_AGENT_MODE", "local")
+    mode = config.get(f"AE_AGENT_MODE_{role.name}") or config.get("AE_AGENT_MODE", "local")
     port = port_for(role)
     kwargs = dict(
         name=f"AutoEye {role.value.capitalize()}",
