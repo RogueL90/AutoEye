@@ -73,8 +73,13 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(_: Request, err: StarletteHTTPException):
         code = _STATUS_CODES.get(err.status_code, "error")
+        headers = getattr(err, "headers", None)
+        if isinstance(err.detail, dict) and "code" in err.detail:  # domain problem(...) details
+            d = err.detail
+            return response(ApiError(err.status_code, str(d["code"]), str(d.get("message", code)),
+                                     retryable=bool(d.get("retryable", False)), headers=headers))
         message = err.detail if isinstance(err.detail, str) else code.replace("_", " ")
-        return response(ApiError(err.status_code, code, message, headers=getattr(err, "headers", None)))
+        return response(ApiError(err.status_code, code, message, headers=headers))
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, err: RequestValidationError):

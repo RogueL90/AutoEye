@@ -20,6 +20,9 @@ export const useAutoEye = defineStore('autoeye', {
     incidentId: null,
     caseId: null,
     sightingId: null,
+    draftId: null,
+    draftVersion: null,
+    localWorkspace: false,
     selectedSighting: null,
     pairingStatus: { state: 'none' },
     comparison: null,
@@ -85,7 +88,11 @@ export const useAutoEye = defineStore('autoeye', {
       if (!PAGES.includes(page)) throw new Error(`unknown AutoEye page ${page}`);
       this.page = page;
       this.params = params;
-      for (const k of ['watchId', 'incidentId', 'caseId', 'sightingId']) if (k in params) this[k] = params[k];
+      const keys = { watch_id: 'watchId', incident_id: 'incidentId', case_id: 'caseId', sighting_id: 'sightingId', draft_id: 'draftId', draft_version: 'draftVersion' };
+      for (const [snake, camel] of Object.entries(keys)) {
+        if (camel in params) this[camel] = params[camel];
+        else if (snake in params) this[camel] = params[snake];
+      }
       const url = new URL(location.href);
       url.searchParams.set('autoeye', page === 'home' ? '1' : page);
       history.replaceState(history.state, '', url.pathname + url.search);

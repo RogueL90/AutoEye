@@ -4,7 +4,7 @@ from uuid import uuid4
 from autoeye.core import db
 from autoeye.platform import chat, delivery, links, pairing
 
-from .conftest import session_for
+from .conftest import demo_incident, session_for
 
 SENDER = "agent1qtestdriveraddress000000000000000000000000000000000000000"
 OTHER = "agent1qotherdriveraddress00000000000000000000000000000000000000"
@@ -66,6 +66,7 @@ async def test_paired_chat_parking_and_menu(signed_in):
 
 async def test_departure_alert_delivered_in_latest_session(signed_in):
     await _pair(signed_in)
+    demo_incident()
     chat_ctx = FakeCtx()
     await chat.respond(chat_ctx, SENDER, "hi")  # remembers this chat session
     with db.tx() as tx:
@@ -93,6 +94,7 @@ async def test_departure_alert_delivered_in_latest_session(signed_in):
 
 async def test_recovery_draft_needs_confirmation(signed_in):
     await _pair(signed_in)
+    demo_incident()
     with db.tx() as tx:
         delivery.stage_alert(tx, "owner-demo", {"kind": "departure", "ref_id": "event-demo", "watch_id": "watch-demo",
                                                 "incident_id": "event-demo", "observed_at": "2026-12-18T22:34:00.000Z"})
@@ -138,3 +140,15 @@ async def test_second_owner_never_receives_first_owners_alerts(signed_in):
         delivery.stage_alert(tx, "owner-test-a", {"kind": "departure", "ref_id": "x", "watch_id": "w-a"})
     ctx = FakeCtx()
     assert await delivery.flush(ctx) == 0 and ctx.sent == []
+
+
+async def test_this_was_me_dismisses_parking_flag(signed_in):
+    await _pair(signed_in)
+    demo_incident()
+    with db.tx() as tx:
+        delivery.stage_alert(tx, "owner-demo", {"kind": "departure", "ref_id": "event-demo", "watch_id": "watch-demo",
+                                                "incident_id": "event-demo", "observed_at": "2026-12-18T22:34:00.000Z"})
+    r = await chat.respond(FakeCtx(), SENDER, "this was me")
+    assert "marked that event as you" in r.text
+    with db.read() as rd:
+        assert rd.execute("SELECT state FROM incidents WHERE id='event-demo'").fetchone()[0] == "dismissed"

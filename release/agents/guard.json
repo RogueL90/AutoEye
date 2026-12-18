@@ -1,0 +1,16 @@
+{
+  "role": "guard",
+  "owner": "B",
+  "address": null,
+  "handle": null,
+  "profile_url": null,
+  "listing_url": null,
+  "example": "Compare a blocked camera and a car leaving.",
+  "observed_result": "Synthetic example. A blocked view gives obstruction. Vehicle conclusions pause. A tracked exit followed by two seconds visibly empty gives a possible departure. Review the original recording before deciding what happened.",
+  "checked_at_utc": "2026-12-18T21:32:29.507Z",
+  "tested_commit": "2d47f8c53f886269e60a60987bedfdde2314027f",
+  "status": "local_only",
+  "sdk": "uagents 0.24.2",
+  "transport": "Local SDK dispatcher",
+  "publication": "Pending. No registration, listing or ASI:One verification."
+}

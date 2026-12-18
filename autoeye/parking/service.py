@@ -29,4 +29,22 @@ def compare_parking(owner_id, query):
 
 
 def dismiss_incident(owner_id, watch_id, incident_id, version, key):
-    raise ApiError(503, "feature_pending", "Incident review arrives with the parking merge.", retryable=False)
+    """Mark a flag as the owner's own action (same rules as PATCH /incidents/{id})."""
+    from ..core import db, events
+    from ..core.util import iso, now
+
+    with db.tx() as tx:
+        row = tx.execute(
+            """SELECT i.id FROM incidents i JOIN watches w ON w.id = i.watch_id
+               WHERE i.id = ? AND i.watch_id = ? AND w.owner_id = ? AND w.purge_requested = 0""",
+            (incident_id, watch_id, owner_id),
+        ).fetchone()
+        if row is None:
+            raise ApiError(404, "not_found", "That event is no longer available.")
+        if not tx.execute(
+            "UPDATE incidents SET state='dismissed', version=version+1, updated_at=? WHERE id=? AND version=?",
+            (iso(now()), incident_id, version),
+        ).rowcount:
+            raise ApiError(409, "version_conflict", "This flag changed. Refresh it before reviewing.")
+        events.emit(tx, owner_id=owner_id, name="incident.updated", entity_id=incident_id,
+                    data={"watch_id": watch_id, "incident_id": incident_id, "state": "dismissed"}, trace_id=key)

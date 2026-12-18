@@ -16,7 +16,7 @@ from autoeye.recovery.service import create_case
 
 @pytest.fixture
 def api(core, monkeypatch, body):
-    from conftest import owner
+    from tests.recovery.conftest import owner
 
     from autoeye.core import auth, errors
     from autoeye.recovery import routes

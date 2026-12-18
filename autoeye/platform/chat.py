@@ -200,10 +200,9 @@ def _what_happened(owner) -> str:
                 label = "Last seen" if fact.get("id") == ctx["case_id"] else "Case note"
             lines.append(f"- {label} · {when}")
         return "\n".join(lines)
-    from ..parking import read as parking_read
 
     with db.read() as rd:
-        inc = parking_read.read_incident(rd, owner, ctx["incident_id"]) if ctx["incident_id"] else None
+        inc = delivery.incident_facts(rd, owner, ctx["incident_id"])
     if inc is None:
         return ctx["message"]
     return (f"**What happened** (camera observation)\n- {delivery.local_time(inc['observed_at'])}: "
@@ -214,10 +213,10 @@ def _this_was_me(owner) -> str:
     ctx = delivery.latest_context(owner, delivery.WATCH_KINDS)
     if ctx is None or not ctx["incident_id"]:
         return "Which event? I don't see a recent watch alert to dismiss."
-    from ..parking import read as parking_read, service
+    from ..parking import service
 
     with db.read() as rd:
-        inc = parking_read.read_incident(rd, owner, ctx["incident_id"])
+        inc = delivery.incident_facts(rd, owner, ctx["incident_id"])
     if inc is None:
         return "That event is no longer available."
     service.dismiss_incident(owner, ctx["watch_id"], ctx["incident_id"], inc["version"], f"chat:{ctx['id']}:dismiss")

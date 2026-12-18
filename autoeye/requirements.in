@@ -13,4 +13,6 @@ cryptography
 pytest
 pytest-asyncio
 Pillow>=10.4
+numpy>=1.26
+opencv-python-headless>=4.10
 -r recovery/requirements.in

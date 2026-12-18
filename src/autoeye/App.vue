@@ -38,11 +38,11 @@ async function openLink() {
     else if (target.view === 'photo' && target.media_id) store.go('home', { photo: target.media_id });
     else if (target.case_id) {
       const page = target.view === 'export' ? 'export' : target.sighting_id ? 'review' : 'recovery';
-      store.go(page, { caseId: target.case_id, sightingId: target.sighting_id || null });
+      store.go(page, target);
     }
     else if (target.view === 'observation' || target.view === 'pin') store.go('location', target);
     else if (target.view === 'replay') store.go('replay', target);
-    else if (target.view === 'export') store.go('recovery');
+    else if (target.view === 'upload' || target.view === 'export') store.go('recovery', target);
     else store.go('home');
   } catch (err) {
     linkError.value = err.status === 410 ? `${err.message}` : 'That link is not available for this account.';
