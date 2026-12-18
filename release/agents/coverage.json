@@ -1,0 +1,16 @@
+{
+  "role": "coverage",
+  "owner": "B",
+  "address": null,
+  "handle": null,
+  "profile_url": null,
+  "listing_url": null,
+  "example": "Which demo lot has better coverage and fewer theft reports?",
+  "observed_result": "Synthetic example. West lot has 6 of 8 visible (75%) and 3 reports. East lot has 1 of 5 visible (20%) and 11 reports. West has more coverage and fewer reported incidents within 250 m over 90 completed Pacific days. Overlapping views and reports count once. Counts do not predict safety.",
+  "checked_at_utc": "2026-12-18T21:32:29.487Z",
+  "tested_commit": "2d47f8c53f886269e60a60987bedfdde2314027f",
+  "status": "local_only",
+  "sdk": "uagents 0.24.2",
+  "transport": "Local SDK dispatcher",
+  "publication": "Pending. No registration, listing or ASI:One verification."
+}

@@ -93,7 +93,12 @@ multidict==7.3.0
     #   aiohttp
     #   yarl
 numpy==2.4.6
-    # via shapely
+    # via
+    #   -r autoeye/requirements.in
+    #   opencv-python-headless
+    #   shapely
+opencv-python-headless==5.1.0.95
+    # via -r autoeye/requirements.in
 opentelemetry-api==1.46.2
     # via fastapi
 packaging==26.4

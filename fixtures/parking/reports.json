@@ -1,0 +1,17 @@
+[
+  {"incident_id": "demo-W1", "days_ago": 3, "incident_code": "07021", "latitude": 37.788958, "longitude": -122.39993},
+  {"incident_id": "demo-W2", "days_ago": 10, "incident_code": "06244", "latitude": 37.789, "longitude": -122.39993},
+  {"incident_id": "demo-W3", "days_ago": 17, "incident_code": "06244", "latitude": 37.789042, "longitude": -122.39993},
+  {"incident_id": "demo-E1", "days_ago": 3, "incident_code": "07021", "latitude": 37.790058, "longitude": -122.39387},
+  {"incident_id": "demo-W1", "days_ago": 3, "incident_code": "07021", "latitude": 37.788958, "longitude": -122.39993},
+  {"incident_id": "demo-E2", "days_ago": 10, "incident_code": "07021", "latitude": 37.7901, "longitude": -122.39387},
+  {"incident_id": "demo-E3", "days_ago": 17, "incident_code": "07021", "latitude": 37.790142, "longitude": -122.39387},
+  {"incident_id": "demo-E4", "days_ago": 24, "incident_code": "07021", "latitude": 37.790184, "longitude": -122.39387},
+  {"incident_id": "demo-E5", "days_ago": 31, "incident_code": "06244", "latitude": 37.790226, "longitude": -122.39387},
+  {"incident_id": "demo-E6", "days_ago": 38, "incident_code": "06244", "latitude": 37.790268, "longitude": -122.39387},
+  {"incident_id": "demo-E7", "days_ago": 45, "incident_code": "06244", "latitude": 37.79031, "longitude": -122.39387},
+  {"incident_id": "demo-E8", "days_ago": 52, "incident_code": "06244", "latitude": 37.790352, "longitude": -122.39387},
+  {"incident_id": "demo-E9", "days_ago": 59, "incident_code": "06244", "latitude": 37.790394, "longitude": -122.39387},
+  {"incident_id": "demo-E10", "days_ago": 66, "incident_code": "06244", "latitude": 37.790436, "longitude": -122.39387},
+  {"incident_id": "demo-E11", "days_ago": 73, "incident_code": "06244", "latitude": 37.790478, "longitude": -122.39387}
+]

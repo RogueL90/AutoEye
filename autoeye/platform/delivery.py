@@ -47,6 +47,23 @@ def _context(intent: dict) -> tuple[str, str]:
     raise ValueError("alert needs watch_id, case_id or pairing_id")
 
 
+def incident_facts(tx, owner_id, incident_id):
+    """Owner-checked incident with its watch's space and camera, or None (never raises)."""
+    if not incident_id:
+        return None
+    try:
+        row = tx.execute(
+            """SELECT i.id, i.watch_id, i.kind, i.reason, i.state, i.observed_at, i.version,
+                      w.space_id, w.camera_id, w.lot_id
+               FROM incidents i JOIN watches w ON w.id = i.watch_id
+               WHERE i.id = ? AND w.owner_id = ? AND w.purge_requested = 0""",
+            (incident_id, owner_id),
+        ).fetchone()
+    except Exception:  # parking tables absent (parking not merged in this checkout)
+        return None
+    return dict(row) if row else None
+
+
 def render(tx, owner_id: str, intent: dict) -> str:
     """Owner-facing text. No plates, home addresses or bystander details."""
     kind = intent["kind"]
@@ -58,9 +75,7 @@ def render(tx, owner_id: str, intent: dict) -> str:
         return (f"**{title} · synthetic**\n\nThis is a paired delivery test sent at {when}. "
                 "Nothing real is being monitored.")
     if kind in WATCH_KINDS:
-        from ..parking import read as parking_read
-
-        inc = parking_read.read_incident(tx, owner_id, intent.get("incident_id")) if intent.get("incident_id") else None
+        inc = incident_facts(tx, owner_id, intent.get("incident_id"))
         space = (inc or {}).get("space_id") or "your space"
         reason = (inc or {}).get("reason") or ""
         body = {

@@ -1,0 +1,16 @@
+{
+  "role": "camera",
+  "owner": "B",
+  "address": null,
+  "handle": null,
+  "profile_url": null,
+  "listing_url": null,
+  "example": "What history can a 60-second snapshot feed give me if connected at noon?",
+  "observed_result": "Synthetic example. Connected at noon, the earliest possible image is 12:00:00 PM. At 60-second intervals the next could arrive at 12:01:00 PM. There is no 11 AM history. Snapshots can miss activity between images and cannot record continuously.",
+  "checked_at_utc": "2026-12-18T21:32:29.497Z",
+  "tested_commit": "2d47f8c53f886269e60a60987bedfdde2314027f",
+  "status": "local_only",
+  "sdk": "uagents 0.24.2",
+  "transport": "Local SDK dispatcher",
+  "publication": "Pending. No registration, listing or ASI:One verification."
+}

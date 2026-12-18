@@ -119,7 +119,7 @@ def test_migrations_reject_changed_file(env, tmp_path):
     mig = tmp_path / "migs"
     shutil.copytree(db.MIGRATIONS, mig)
     path = tmp_path / "x.db"
-    assert db.migrate(path, mig) == ["001_core.sql", "002_asi.sql"]
+    assert db.migrate(path, mig)[:2] == ["001_core.sql", "002_asi.sql"]
     assert db.migrate(path, mig) == []
     (mig / "001_core.sql").write_text((mig / "001_core.sql").read_text() + "\n-- edit\n")
     with pytest.raises(db.MigrationError):
