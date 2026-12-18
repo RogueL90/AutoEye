@@ -9,9 +9,30 @@ import * as map from '../map.js';
 import { clearCoverage, drawCoverage } from '../coverage.js';
 
 const VENUE = { lat: 37.7895, lon: -122.397 };
+
+// Real car parks watched by public cameras (live frames via /api/cctv).
+const REAL_LOTS = [
+  {
+    id: 'real-multnomah',
+    name: 'Multnomah Falls parking',
+    place: 'Oregon, USA',
+    source: 'Oregon DOT TripCheck',
+    point: { lat: 45.5789, lon: -122.1195 },
+    camera_ids: ['world-or-568'],
+  },
+  {
+    id: 'real-crossroads',
+    name: 'Crossroads Park & Ride',
+    place: 'San Antonio, Texas',
+    source: 'TxDOT',
+    point: { lat: 29.4934, lon: -98.5484 },
+    camera_ids: ['txdot-sat-SUggMTAgYXQgQ3Jvc3Nyb2FkcyBQYXJrIGFuZCBSaWRl'],
+  },
+];
 const store = useAutoEye();
 const lots = ref([]);
 const lot = ref(null);
+const lotCams = ref([]); // public cameras on a real lot
 const teamCameras = ref([]);
 const street = ref([]);
 const showWall = ref(true);
@@ -45,11 +66,15 @@ const feeds = computed(() => {
     key: c.id, id: c.id, name: c.name, group: `Nearby · ${Math.round(c.m)} m`, type: c.kind === 'replay' ? 'video' : 'snapshot',
     refresh: Math.max(5, c.freshness_s || 30), spaces: [], status: c.status,
   }));
+  const real = lotCams.value.map((c) => ({
+    key: 'cctv:' + c.id, id: c.id, name: c.name, group: `Lot camera · ${lot.value.source}`,
+    type: 'street', refresh: 10, spaces: [], status: 'online', real: true,
+  }));
   const pub = street.value.map((c) => ({
     key: 'cctv:' + c.id, id: c.id, name: c.name.replace(/\s*\(.*\)$/, ''), group: `Street · ${Math.round(c.m)} m`,
     type: 'street', refresh: 10, spaces: [], status: 'online',
   }));
-  return [...own, ...near, ...pub];
+  return [...real, ...own, ...near, ...pub];
 });
 const visibleFeeds = computed(() => (focused.value ? feeds.value.filter((f) => f.key === focused.value) : feeds.value));
 
@@ -81,19 +106,24 @@ function drawLot() {
     features: [
       ...l.cameras.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.point.lon, c.point.lat] }, properties: { id: c.id, label: c.name, color: '#3b82f6', size: 12 } })),
       ...teamCameras.value.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.point.lon, c.point.lat] }, properties: { id: c.id, label: c.name, color: '#a855f7', size: 10 } })),
+      ...lotCams.value.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { id: 'cctv:' + c.id, label: c.name, color: '#3b82f6', size: 12 } })),
       ...street.value.map((c) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { id: 'cctv:' + c.id, color: '#94a3b8', size: 9 } })),
     ],
   });
 }
 
-async function nearbyStreet(point) {
+async function catalogue() {
+  if (!streetCatalog) {
+    const r = await fetch('/api/cctv/sources', { cache: 'no-store' });
+    streetCatalog = r.ok ? (await r.json()).sources : [];
+  }
+  return streetCatalog;
+}
+
+async function nearbyStreet(point, exclude = []) {
   try {
-    if (!streetCatalog) {
-      const r = await fetch('/api/cctv/sources', { cache: 'no-store' });
-      streetCatalog = r.ok ? (await r.json()).sources : [];
-    }
-    return streetCatalog
-      .filter((c) => Number.isFinite(c.lat) && c.hasSnapshot !== false)
+    return (await catalogue())
+      .filter((c) => Number.isFinite(c.lat) && c.hasSnapshot !== false && !exclude.includes(c.id) && !/\btest\b/i.test(c.name))
       .map((c) => ({ ...c, m: meters(point, c) }))
       .filter((c) => c.m <= 1200)
       .sort((a, b) => a.m - b.m)
@@ -107,6 +137,9 @@ async function select(id) {
   loading.value = true;
   error.value = null;
   focused.value = null;
+  const real = REAL_LOTS.find((r) => r.id === id);
+  if (real) return selectReal(real);
+  lotCams.value = [];
   try {
     const l = await request(`parking/${encodeURIComponent(id)}`);
     lot.value = l;
@@ -131,16 +164,36 @@ async function select(id) {
   }
 }
 
+async function selectReal(real) {
+  try {
+    const cat = await catalogue();
+    lotCams.value = real.camera_ids.map((cid) => cat.find((c) => c.id === cid)).filter(Boolean);
+    lot.value = { ...real, real: true, cameras: [], spaces: [] };
+    store.params = { ...store.params, lot_id: real.id };
+    teamCameras.value = [];
+    street.value = await nearbyStreet(real.point, real.camera_ids);
+    showWall.value = true;
+    drawLot();
+    drawCoverage(real.point, 1500);
+    store.point = real.point;
+    map.frame([real.point, ...lotCams.value], { minRange: 260, pitchDeg: -50 });
+  } catch (err) {
+    error.value = err.message;
+  } finally {
+    loading.value = false;
+  }
+}
+
 async function load() {
   try {
     const page = await request(`parking?lat=${VENUE.lat}&lon=${VENUE.lon}&radius_m=3000&limit=50`);
     lots.value = page.items;
-    const wanted = store.params?.lot_id;
-    const first = lots.value.find((l) => l.id === wanted) || lots.value[0];
-    if (first) select(first.id);
   } catch (err) {
-    error.value = err.status === 503 ? 'Parking data is not available yet.' : err.message;
+    lots.value = [];
   }
+  const wanted = store.params?.lot_id;
+  const first = [...REAL_LOTS, ...lots.value].find((l) => l.id === wanted) || REAL_LOTS[0];
+  select(first.id);
 }
 
 function toggleFocus(f) {
@@ -180,6 +233,22 @@ onBeforeUnmount(() => {
     <p class="ae-muted">Pick a lot to watch every camera that covers it, live, from anywhere.</p>
     <p v-if="error" class="ae-alert" role="alert">{{ error }}</p>
 
+    <h3>Real lots · live public cameras</h3>
+    <div class="lots">
+      <button
+        v-for="l in REAL_LOTS"
+        :key="l.id"
+        type="button"
+        class="lot"
+        :class="{ on: lot?.id === l.id }"
+        :aria-pressed="lot?.id === l.id"
+        @click="select(l.id)"
+      >
+        <strong>{{ l.name }}</strong>
+        <span>{{ l.place }} · live</span>
+      </button>
+    </div>
+    <h3>Demo lots · team test footage</h3>
     <div class="lots">
       <button
         v-for="l in lots"
@@ -199,8 +268,17 @@ onBeforeUnmount(() => {
       <div class="ae-card">
         <div class="ae-row">
           <strong style="flex: 1">{{ lot.name }}</strong>
-          <span class="live">● LIVE</span>
+          <span class="live" :class="{ demo: !lot.real }">● {{ lot.real ? 'LIVE' : 'DEMO' }}</span>
         </div>
+        <template v-if="lot.real">
+          <p class="ae-muted" style="margin: 6px 0 0">{{ lot.place }} · real public camera from {{ lot.source }}. The picture updates every few minutes; AutoEye checks every 10 s.</p>
+          <div class="stats">
+            <div><b>{{ lotCams.length }}</b><span>on the lot</span></div>
+            <div><b>{{ street.length }}</b><span>nearby</span></div>
+            <div><b>{{ feeds.length }}</b><span>feeds total</span></div>
+          </div>
+        </template>
+        <template v-else>
         <div class="stats">
           <div><b>{{ lot.visible }}/{{ lot.total }}</b><span>spaces seen</span></div>
           <div><b>{{ lot.cameras.length }}</b><span>lot cameras</span></div>
@@ -224,6 +302,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <p class="ae-muted small">Hover a space to highlight the cameras that see it.</p>
+        </template>
       </div>
       <div class="ae-row">
         <button class="ae-btn primary" type="button" @click="showWall = !showWall">
@@ -231,8 +310,8 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <p class="ae-muted small" style="margin-top: 10px">
-        Lot feeds are the team's demo recordings, looped in step with the clock so everyone watching sees the same moment.
-        Street feeds are public traffic cameras. On the map, red ground is watched by a camera; faint dashed red is an estimated view.
+        <template v-if="!lot.real">Demo lot feeds are the team's test recordings, looped in step with the clock.</template>
+        Street and real-lot feeds are public traffic cameras. On the map, red ground is watched by a camera; faint dashed red is an estimated view.
       </p>
     </template>
     <p v-else-if="loading" class="ae-muted">Loading lot…</p>
@@ -264,9 +343,8 @@ onBeforeUnmount(() => {
               <span class="group">{{ f.group }}</span>
             </figcaption>
             <span class="badge" :class="f.type">
-              ● {{ f.type === 'video' ? 'LIVE' : f.type === 'snapshot' ? `EVERY ${f.refresh}s` : 'LIVE · PUBLIC' }}
+              ● {{ f.type === 'video' ? 'DEMO REPLAY' : f.type === 'snapshot' ? 'DEMO STILL' : 'LIVE · PUBLIC' }}
             </span>
-            <span class="clock" v-if="f.type === 'video'">{{ timeLabel }}</span>
             <span class="sees" v-if="f.spaces.length">Sees {{ f.spaces.join(' ') }}</span>
           </figure>
         </div>
@@ -284,6 +362,7 @@ onBeforeUnmount(() => {
 .lot span { font-size: 12px; color: #9aa7b8; }
 .lot.on { border-color: #3b82f6; background: rgba(59, 130, 246, 0.12); }
 .lot:focus-visible { outline: 2px solid #3b82f6; }
+.live.demo { color: #fbbf24; }
 .live { color: #ef4444; font-size: 11px; font-weight: 700; letter-spacing: 0.4px; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; margin: 10px 0 4px; }
 .stats b { display: block; font-size: 16px; }
@@ -309,7 +388,7 @@ onBeforeUnmount(() => {
 .wall-head .ae-muted { flex: 1; }
 .grid {
   flex: 1; min-height: 0; display: grid; gap: 10px; overflow: auto;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); grid-auto-rows: minmax(200px, auto); align-content: start;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); grid-auto-rows: minmax(200px, auto); align-content: start;
 }
 .single .grid { grid-template-columns: 1fr; grid-auto-rows: 1fr; }
 .tile {
@@ -331,7 +410,7 @@ figcaption .group { font-size: 11px; color: #cbd5e1; }
   position: absolute; top: 8px; left: 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; padding: 2px 7px;
   border-radius: 6px; background: rgba(0, 0, 0, 0.65); color: #ef4444;
 }
-.badge.snapshot { color: #fbbf24; }
+.badge.snapshot, .badge.video { color: #fbbf24; }
 .badge.street { color: #f87171; }
 .clock {
   position: absolute; top: 8px; right: 8px; font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace;

@@ -32,7 +32,7 @@ export function cone({ lat, lon }, headingDeg, fovDeg = 60, range = 150, steps =
   const mLat = 111320;
   const mLon = 111320 * Math.cos((lat * Math.PI) / 180);
   const ring = [[lon, lat]];
-  const half = Math.min(Math.max(fovDeg, 10), 170) / 2;
+  const half = Math.min(Math.max(fovDeg, 10), 360) / 2;
   for (let i = 0; i <= steps; i += 1) {
     const b = ((headingDeg - half + (2 * half * i) / steps) * Math.PI) / 180;
     ring.push([lon + (Math.sin(b) * range) / mLon, lat + (Math.cos(b) * range) / mLat]);
@@ -50,11 +50,15 @@ export async function coverageZones(center, radiusM = 1500) {
     features.push({ type: 'Feature', geometry: c.footprint, properties: { id: c.id, estimated: Boolean(c.estimated) } });
   }
   for (const c of await publicCameras()) {
-    if (!Number.isFinite(c.headingDeg) || metersBetween(center, c) > radiusM) continue;
+    if (metersBetween(center, c) > radiusM) continue;
     const range = Math.min(Number(c.rangeM) || 150, 300);
+    // Unknown direction: a small circle around the camera instead of a cone.
+    const ring = Number.isFinite(c.headingDeg)
+      ? cone(c, c.headingDeg, Number(c.fovDeg) || 60, range)
+      : cone(c, 0, 360, Math.min(range, 90), 32).slice(1, -1); // arc only; its ends coincide
     features.push({
       type: 'Feature',
-      geometry: { type: 'Polygon', coordinates: [cone(c, c.headingDeg, Number(c.fovDeg) || 60, range)] },
+      geometry: { type: 'Polygon', coordinates: [ring] },
       properties: { id: 'cctv:' + c.id, estimated: true },
     });
   }
