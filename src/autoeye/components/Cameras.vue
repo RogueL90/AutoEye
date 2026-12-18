@@ -4,6 +4,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useAutoEye } from '../store.js';
 import * as map from '../map.js';
+import { clearCoverage, drawCoverage } from '../coverage.js';
 
 const CENTER = { lat: 37.7895, lon: -122.397 }; // demo venue
 const REFRESH_MS = 10000;
@@ -69,6 +70,7 @@ async function load() {
     all.value = (await r.json()).sources.filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lon) && c.hasSnapshot !== false);
     draw();
     map.overview(CENTER, 9000);
+    drawCoverage(CENTER, 30000);
   } catch (err) {
     error.value = 'The live camera service is not running. Start the app with npm run dev.';
   }
@@ -89,12 +91,13 @@ onBeforeUnmount(() => {
   clearInterval(timer);
   offPick?.();
   map.clear('cameras');
+  clearCoverage();
 });
 </script>
 
 <template>
   <section>
-    <p class="ae-muted">Public traffic cameras near the demo area. Click a camera on the map or in the list to see its latest frame (refreshes every 10 s).</p>
+    <p class="ae-muted">Public traffic cameras near the demo area. Click a camera on the map or in the list to see its latest frame (refreshes every 10 s). Red on the map is roughly what each camera sees.</p>
     <p v-if="error" class="ae-alert" role="alert">{{ error }}</p>
 
     <div v-if="selected" class="ae-card ae-live">

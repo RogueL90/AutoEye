@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useAutoEye } from '../store.js';
 import { previewUrl, request } from '../client.js';
 import * as map from '../map.js';
+import { clearCoverage, drawCoverage } from '../coverage.js';
 
 const VENUE = { lat: 37.7895, lon: -122.397 };
 const store = useAutoEye();
@@ -120,7 +121,9 @@ async function select(id) {
     street.value = await nearbyStreet(l.point);
     showWall.value = true;
     drawLot();
-    store.focus(l.point, { height: 260 });
+    drawCoverage(l.point, 1500);
+    store.point = l.point;
+    map.frame([l.point, ...l.cameras.map((c) => c.point)], { minRange: 140, pitchDeg: -55 });
   } catch (err) {
     error.value = err.message;
   } finally {
@@ -168,6 +171,7 @@ onBeforeUnmount(() => {
   offPick?.();
   map.clear('spaces');
   map.clear('cameras');
+  clearCoverage();
 });
 </script>
 
@@ -228,7 +232,7 @@ onBeforeUnmount(() => {
       </div>
       <p class="ae-muted small" style="margin-top: 10px">
         Lot feeds are the team's demo recordings, looped in step with the clock so everyone watching sees the same moment.
-        Street feeds are public traffic cameras.
+        Street feeds are public traffic cameras. On the map, red ground is watched by a camera; faint dashed red is an estimated view.
       </p>
     </template>
     <p v-else-if="loading" class="ae-muted">Loading lot…</p>

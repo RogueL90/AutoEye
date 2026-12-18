@@ -3,7 +3,7 @@
 
 import * as Cesium from 'cesium';
 
-export const LAYER_KEYS = ['report_grid', 'coverage_grid', 'lots', 'spaces', 'cameras', 'area', 'sightings', 'comparison'];
+export const LAYER_KEYS = ['coverage', 'report_grid', 'coverage_grid', 'lots', 'spaces', 'cameras', 'area', 'sightings', 'comparison'];
 
 const COLORS = {
   coverage: Cesium.Color.fromCssColorString('#3b82f6'),
@@ -73,6 +73,11 @@ function ringToPositions(ring) {
 }
 
 function styleFor(layer, props) {
+  if (layer === 'coverage') {
+    return props.estimated
+      ? { fill: COLORS.observed.withAlpha(0.22), outline: COLORS.observed.withAlpha(0.85) }
+      : { fill: COLORS.observed.withAlpha(0.5), outline: COLORS.observed };
+  }
   if (layer === 'area') return { fill: COLORS.area.withAlpha(0.12), outline: COLORS.area };
   if (layer === 'report_grid') {
     const n = Number(props.report_count || 0);
@@ -204,6 +209,18 @@ export function overview(point, height = 1600) {
   viewer.camera.flyTo({
     destination: Cesium.Cartesian3.fromDegrees(point.lon, point.lat - 0.012, height),
     orientation: { heading: 0, pitch: Cesium.Math.toRadians(-50), roll: 0 },
+    duration: reducedMotion() ? 0 : 1.6,
+  });
+}
+
+/** Fly so every point is in view, looking down at `pitchDeg`, with at least `minRange` metres of distance. */
+export function frame(points, { pitchDeg = -45, minRange = 250, pad = 2.2 } = {}) {
+  const valid = (points || []).filter(validPoint);
+  if (!viewer || !valid.length) return;
+  const sphere = Cesium.BoundingSphere.fromPoints(valid.map((p) => Cesium.Cartesian3.fromDegrees(p.lon, p.lat)));
+  const range = Math.max(minRange, sphere.radius * pad);
+  viewer.camera.flyToBoundingSphere(sphere, {
+    offset: new Cesium.HeadingPitchRange(0, Cesium.Math.toRadians(pitchDeg), range),
     duration: reducedMotion() ? 0 : 1.6,
   });
 }

@@ -10,7 +10,7 @@ const online = computed(() => agents.value.filter(([, a]) => a.state === 'online
 
 const cards = [
   { page: 'cameras', title: 'Live cameras', text: 'See public traffic cameras around you and their latest picture.' },
-  { page: 'compare', title: 'Compare parking', text: 'Pick the lot where cameras can see your car.' },
+  { page: 'compare', title: 'Parking', text: 'Pick the lot where cameras can see your car.' },
   { page: 'parking', title: 'Parking Guard', text: 'Watch your parked car and get alerted in ASI:One.' },
   { page: 'recovery', title: 'Vehicle Recovery', text: 'Car stolen? Search nearby cameras for it.' },
 ];

@@ -26,7 +26,7 @@ const pages = {
 const nav = [
   { page: 'home', label: 'Overview', icon: '◎' },
   { page: 'cameras', label: 'Live cameras', icon: '◉' },
-  { page: 'compare', label: 'Compare parking', icon: '▦' },
+  { page: 'compare', label: 'Parking', icon: '▦' },
   { page: 'parking', label: 'Parking Guard', icon: '⛨' },
   { page: 'recovery', label: 'Vehicle Recovery', icon: '⌖' },
   { page: 'location', label: 'Where is it?', icon: '➤' },
