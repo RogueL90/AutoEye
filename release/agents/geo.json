@@ -2,19 +2,22 @@
   "role": "geo",
   "owner": "A",
   "address": "agent1qgv89wj4x30x0effptd5x6xenrzy60wk9v8gq583asq0nud7hn59jwjhcy7",
-  "handle": null,
-  "profile_url": null,
+  "handle": "autoeye-geo",
+  "profile_url": "https://agentverse.ai/agents/details/agent1qgv89wj4x30x0effptd5x6xenrzy60wk9v8gq583asq0nud7hn59jwjhcy7/profile",
   "listing_url": null,
   "example": "Show a 15-minute search area at the demo lot.",
-  "observed_result": null,
-  "checked_at_utc": null,
-  "tested_commit": null,
+  "observed_result": "Ack + reply via Agentverse mailbox: radius 6.25 km = 25 km/h x 15 min, ~122.4 km2 geodesic, method radius, 'not a sighting', end-session.",
+  "checked_at_utc": "2026-12-18T22:23:24Z",
+  "tested_commit": "b0f2ca25c",
   "checks": {
     "local_chat_protocol": "pass",
-    "agentverse_mailbox": "pending",
-    "asi_one_second_account": "pending",
+    "agentverse_mailbox": "pass",
+    "asi_one_second_account": "pending: confirm the ASI:One account differs from the Agentverse owner",
     "event_listing": "pending",
-    "restart_same_seed": "pending"
+    "restart_same_seed": "pass",
+    "agentverse_search": "pass",
+    "mailbox_round_trip": "pass",
+    "asi_one_chat": "pass (owner-observed in ASI:One, 2026-12-18)"
   },
-  "status": "pending"
+  "status": "registered"
 }

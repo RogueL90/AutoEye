@@ -2,19 +2,22 @@
   "role": "notification",
   "owner": "A",
   "address": "agent1qtf5hnuzyva8gwgq3pdpyxm2cadhffamcvfhmq0zlnv9h3q6fu2vke6ekfp",
-  "handle": null,
-  "profile_url": null,
+  "handle": "autoeye-notification",
+  "profile_url": "https://agentverse.ai/agents/details/agent1qtf5hnuzyva8gwgq3pdpyxm2cadhffamcvfhmq0zlnv9h3q6fu2vke6ekfp/profile",
   "listing_url": null,
   "example": "Preview a departure at 2:34 PM in W3.",
-  "observed_result": null,
-  "checked_at_utc": null,
-  "tested_commit": null,
+  "observed_result": "Ack + reply via Agentverse mailbox: DEMO PREVIEW 'Possible departure: W3, West demo lot', 2:34 PM Pacific, source park-01, actions Replay / This was me / Start recovery, end-session.",
+  "checked_at_utc": "2026-12-18T22:23:24Z",
+  "tested_commit": "b0f2ca25c",
   "checks": {
     "local_chat_protocol": "pass",
-    "agentverse_mailbox": "pending",
-    "asi_one_second_account": "pending",
+    "agentverse_mailbox": "pass",
+    "asi_one_second_account": "pending: confirm the ASI:One account differs from the Agentverse owner",
     "event_listing": "pending",
-    "restart_same_seed": "pending"
+    "restart_same_seed": "pass",
+    "agentverse_search": "pass",
+    "mailbox_round_trip": "pass",
+    "asi_one_chat": "pass (owner-observed in ASI:One, 2026-12-18)"
   },
-  "status": "pending"
+  "status": "registered"
 }
