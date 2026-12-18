@@ -13,6 +13,21 @@ npm run build
 
 The local chat check uses the Fetch SDK dispatcher in process. It does not start public listeners or register identities. Local seeds stay under AE_ROOT/recovery-seeds. The release records track public verification separately. See [the shared publication procedure](../../docs/publishing-agents.md) before any authorized release.
 
+## Connected local workspace
+
+After installing the dependencies above, run these commands from the repository root.
+
+```sh
+npm run build:recovery
+python -m autoeye.recovery.workspace
+```
+
+Open http://127.0.0.1:8100/ and sign in with the private code in `.autoeye/recovery-login.txt` or the configured `AE_LOGIN_CODE`. The launcher binds to loopback, uses the shared AutoEye API and SQLite under `AE_ROOT`, and starts Geo, Vision, Privacy and Evidence locally. It creates an empty owner workspace on first use. There is no replay import. Run it separately from the shared launcher. Stop it with Ctrl+C before starting the shared launcher on the same database.
+
+The map uses the [repository Caltrans adapter](../../server/providers/cctv/sources.js) and the [DataSF neighborhood boundaries](../../src/data/local_data/neighborhoods/SOURCE.md). The adapter requests the [District 4 catalog](https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm). The recovery view keeps cameras inside the San Francisco map bounds, refreshes the list every 15 minutes and marks cached data stale on failure. The preview button requests one provider JPEG through the owner API. Provider update time describes the file, which may be delayed. No camera frame is archived, analyzed or added to a case. The preview request sends no private location or case fields to Caltrans.
+
+Use **New case** to supply an authorized reference, time and point. Add private footage or issue an invitation. Without a separate HTTPS upload origin, links work on this computer only. The local viewer uses owner sessions, CSRF and server events. It processes only uploaded files. For unknown photos, the centered comparison checks geometric consistency and color similarity. Such a lead requires manual inspection and cannot generate a strong alert. An accepted observation still needs verified masking before export. Only the reviewed synthetic stills have approved masks. Paired chat and camera monitoring require separate team services.
+
 ## Integration
 
 The shared launcher loads the sf-demo reference vehicle from [the synthetic fixtures](../../fixtures/recovery/README.md). The API mounts recovery under /ae/v1. Notification uses service.validate_draft, create_case, case_summary, update_case and review_sighting. Geo and Camera use ingest.case_snapshot, attach_area and register_source. The caller of register_source queues vision.scan only on creation. Preserve the command key across retries and update versions after each mutation.

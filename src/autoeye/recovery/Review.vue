@@ -2,7 +2,7 @@
 import { ref, onBeforeUnmount } from 'vue'
 import { useAutoEye } from '../store.js'
 import { request, contentUrl } from '../client.js'
-import { useRefresh, when, collection, pin } from './helpers.js'
+import { save, useRefresh, when, collection, pin } from './helpers.js'
 const store = useAutoEye(),
   item = ref(),
   reference = ref(),
@@ -18,6 +18,19 @@ const { refresh, error } = useRefresh(async (signal) => {
     origin.value = c.origin
   }
 })
+const busy = ref(false)
+async function decide(state) {
+  busy.value = true
+  try {
+    await save('/sightings/' + item.value.id, { state, version: item.value.version }, 'PATCH')
+    store.go('recovery', { caseId: item.value.case_id })
+  } catch (e) {
+    if (e.status === 409) await refresh()
+    error.value = e.message
+  } finally {
+    busy.value = false
+  }
+}
 let mounted = true
 onBeforeUnmount(() => {
   mounted = false
@@ -102,15 +115,24 @@ function locate() {
       <video v-if="item.clip_id" controls :src="contentUrl(item.clip_id)"></video>
       <div class="ae-block">
         <div class="ae-line">
-          <strong>{{ item.score ?? '—' }}% similarity</strong
+          <strong v-if="item.known_weight >= 40">{{ item.score ?? '—' }}% similarity</strong
+          ><strong v-else>Limited visual evidence</strong
           ><small>{{ item.known_weight }} / 100 known points</small>
         </div>
         <p v-for="key in ['matched', 'conflicts', 'unknown']" :key="key">
           <b>{{ key }}</b> · {{ item[key].join(', ') || 'None' }}
         </p>
         <small
-          >Review in ASI:One. Similarity is a comparison of observed details, not a
-          probability.</small
+          >{{ store.localWorkspace ? '' : 'Review in ASI:One.' }} Similarity compares visible
+          details only. It cannot establish identity.</small
+        >
+      </div>
+      <div class="ae-line" v-if="store.localWorkspace">
+        <button :disabled="busy || item.state === 'accepted'" @click="decide('accepted')"
+          >Accept sighting</button
+        >
+        <button :disabled="busy || item.state === 'dismissed'" @click="decide('dismissed')"
+          >Dismiss sighting</button
         >
       </div>
       <small>{{ when(item.observed_at, item.time_basis) }} · {{ item.time_basis }}</small>

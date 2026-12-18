@@ -80,7 +80,10 @@ function resetSelection() {
       Preparing evidence…
     </p>
     <template v-else-if="!record">
-      <p v-if="!leads.length">Accept a sighting in ASI:One before preparing a packet.</p>
+      <p v-if="!leads.length"
+        >Accept a sighting {{ store.localWorkspace ? 'in the review screen' : 'in ASI:One' }} before
+        preparing a packet.</p
+      >
       <form v-else @submit.prevent="submit(false)">
         <label v-for="item in leads" :key="item.id" class="ae-lead">
           <input type="checkbox" v-model="selected" :value="item.id" />

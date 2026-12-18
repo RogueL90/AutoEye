@@ -1,4 +1,4 @@
-"""A local single-vehicle replay matcher. No identity inference or external media transfer."""
+"""A local centered single-vehicle matcher. No identity inference or external media transfer."""
 
 from pathlib import Path
 
@@ -20,7 +20,7 @@ def describe(image):
     center = gray[110:455, 200:760]
     if min(image.size) < 180 or cv2.Laplacian(center, cv2.CV_64F).var() < 35:
         return None
-    _, descriptors = cv2.SIFT_create(nfeatures=600).detectAndCompute(center, None)
+    keypoints, descriptors = cv2.SIFT_create(nfeatures=600).detectAndCompute(center, None)
     if descriptors is None or len(descriptors) < 12:
         return None
     hsv = cv2.cvtColor(photo[110:455, 200:760], cv2.COLOR_RGB2HSV)
@@ -31,6 +31,8 @@ def describe(image):
         np.mean(gray[130:200, 300:550] < 80),
         int(np.count_nonzero(blue)),
         float(np.mean(silver > 0)),
+        np.float32([k.pt for k in keypoints]),
+        cv2.normalize(cv2.calcHist([hsv], [0, 1, 2], None, [12, 4, 4], [0, 180, 0, 256, 0, 256]), None),
     )
 
 
@@ -38,10 +40,23 @@ def compare(reference, candidate, features):
     if reference is None or candidate is None:
         return None
     pairs = cv2.BFMatcher().knnMatch(reference[0], candidate[0], k=2)
-    good = {a.trainIdx for a, b in pairs if a.distance < 0.72 * b.distance and a.distance < 240}
+    good = {
+        a.trainIdx: a.queryIdx for a, b in pairs if a.distance < 0.72 * b.distance and a.distance < 240
+    }
     if len(good) < 14:
         return None
     observations = {}
+    if features is None:
+        # For uncalibrated uploads, require agreement on both the visual features'
+        # geometry and the region's overall color. This can only produce a weak lead.
+        src = reference[4][list(good.values())]
+        dst = candidate[4][list(good)]
+        _, inliers = cv2.estimateAffinePartial2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=5)
+        if inliers is None or inliers.sum() < 12 or inliers.mean() < 0.4:
+            return None
+        if cv2.compareHist(reference[5], candidate[5], cv2.HISTCMP_BHATTACHARYYA) > 0.32:
+            return None
+        return score([], {"color": "match"})
     if min(reference[3], candidate[3]) > 0.10:
         observations["color"] = "match"
     # The two reviewed camera poses in the synthetic replay have a visible roof.

@@ -6,6 +6,7 @@ import { when, list, save, useRefresh, pin, collection } from './helpers.js'
 
 const copyLink = (value) => navigator.clipboard.writeText(value)
 const store = useAutoEye()
+const sources = ref([])
 const cases = ref([]),
   current = ref(),
   leads = ref([]),
@@ -23,7 +24,12 @@ const { refresh, error } = useRefresh(async (signal) => {
   const items = currentCase
     ? await list('/cases/' + currentCase.id + '/sightings?sort=score', signal)
     : []
+  const files =
+    currentCase && store.localWorkspace
+      ? await list('/cases/' + currentCase.id + '/sources', signal)
+      : []
   return () => {
+    sources.value = files
     cases.value = all
     current.value = currentCase
     leads.value = items
@@ -31,7 +37,7 @@ const { refresh, error } = useRefresh(async (signal) => {
       'sightings',
       collection(
         items
-          .filter((i) => i.point)
+          .filter((i) => i.point && i.state !== 'dismissed')
           .map((i) => pin(i.point, i.id, { sightingId: i.id, observed_at: i.observed_at })),
       ),
     )
@@ -70,6 +76,14 @@ async function act(fn) {
   } finally {
     busy.value = false
   }
+}
+async function renew() {
+  await save(
+    '/cases/' + current.value.id,
+    { version: current.value.version, state: 'searching' },
+    'PATCH',
+  )
+  await refresh()
 }
 async function share() {
   const id = current.value.id
@@ -149,7 +163,15 @@ async function draftInput(event) {
         </option>
       </select>
     </label>
-    <p v-if="!current && !error">
+    <div v-if="!current && !error && store.localWorkspace" class="ae-block">
+      <strong>No cases yet</strong>
+      <p
+        >Create a case with a reference photo and the last reported location. Then add a photo or
+        clip to compare.</p
+      >
+      <button class="ae-primary" @click="store.go('create')">Create your first case</button>
+    </div>
+    <p v-else-if="!current && !error">
       Open a confirmed case from your paired AutoEye conversation in ASI:One.
     </p>
     <template v-if="current">
@@ -157,6 +179,9 @@ async function draftInput(event) {
         <div class="ae-line">
           <strong>{{ current.state }}</strong><small>{{ current.source_count }} sources</small>
         </div>
+        <small v-if="store.localWorkspace"
+          >Upload search only · No automatic camera monitoring</small
+        >
         <p>Last reported · {{ when(current.last_seen_at) }}</p>
         <small
           >Coverage starts
@@ -167,6 +192,16 @@ async function draftInput(event) {
           }}</small
         >
       </div>
+      <details v-if="sources.length" class="ae-block">
+        <summary>Private sources · {{ sources.length }}</summary>
+        <div v-for="source in sources" :key="source.id">
+          <a :href="contentUrl(source.media_id)" target="_blank" rel="noreferrer"
+            >{{ source.camera_id || source.kind }} ·
+            {{ when(source.observed_at, source.time_basis) }}</a
+          >
+          <small>{{ source.state }} {{ source.reason }}</small>
+        </div>
+      </details>
       <h3>Possible sightings · {{ leads.length }}</h3>
       <p v-if="!leads.length">No possible sightings yet.</p>
       <button
@@ -177,7 +212,9 @@ async function draftInput(event) {
       >
         <img :src="contentUrl(item.crop_id || item.frame_id)" alt="" />
         <span
-          ><b>{{ item.score ?? '—' }}% similarity · {{ item.known_weight }} / 100 known</b
+          ><b v-if="item.known_weight >= 40"
+            >{{ item.score ?? '—' }}% similarity · {{ item.known_weight }} / 100 known</b
+          ><b v-else>Limited visual evidence · Review required</b
           ><small>{{ when(item.observed_at, item.time_basis) }}</small>
           <small
             >{{ item.point ? item.camera_id || item.source_kind : 'Location unavailable' }} ·
@@ -185,12 +222,33 @@ async function draftInput(event) {
           ></span
         >
       </button>
-      <template v-if="current.state === 'searching'">
+      <div
+        v-if="
+          store.localWorkspace &&
+          current.state === 'searching' &&
+          Date.parse(current.search_until) <= Date.now()
+        "
+        class="ae-block"
+      >
+        <p>Upload window expired.</p>
+        <button :disabled="busy" @click="act(renew)">Reopen uploads</button>
+      </div>
+      <template v-else-if="current.state === 'searching'">
         <details class="ae-block">
           <summary>Request community footage</summary>
-          <p>Share a private, upload-only link. It expires in one hour or when the case closes.</p>
+          <p
+            >Share a private, upload-only link. The link works while this search is active, for up
+            to one hour.</p
+          >
           <button v-if="!invite" :disabled="busy" @click="act(share)">Create QR code</button>
           <template v-else>
+            <p
+              v-if="
+                invite.url.startsWith('http://127.0.0.1') ||
+                invite.url.startsWith('http://localhost')
+              "
+              >This link works only on this computer.</p
+            >
             <img class="ae-qr" :src="invite.qr" alt="Scan to contribute footage" />
             <small>Expires {{ when(invite.expires_at) }}</small>
             <div class="ae-line">

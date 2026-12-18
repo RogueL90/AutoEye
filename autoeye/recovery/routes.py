@@ -9,11 +9,12 @@ from pydantic import BaseModel, Field
 
 from autoeye.core import auth, db
 
-from . import exports, service, uploads
+from . import catalog, exports, service, uploads
 from .common import error, now, queue, required, wire
 from .ingest import case_snapshot, owned_case, sighting
 
 router = APIRouter(tags=["recovery"])
+router.include_router(catalog.router)
 
 
 def owner_id(who: auth.Owner = Depends(auth.owner)):

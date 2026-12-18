@@ -60,6 +60,7 @@ export function useRefresh(load) {
     interval = setInterval(refresh, 5000)
     disposers = [
       'case.updated',
+      'source.updated',
       'sighting.created',
       'sighting.reviewed',
       'area.ready',
