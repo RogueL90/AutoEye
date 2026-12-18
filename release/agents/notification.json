@@ -7,16 +7,17 @@
   "listing_url": null,
   "example": "Preview a departure at 2:34 PM in W3.",
   "observed_result": "Ack + reply via Agentverse mailbox: DEMO PREVIEW 'Possible departure: W3, West demo lot', 2:34 PM Pacific, source park-01, actions Replay / This was me / Start recovery, end-session.",
-  "checked_at_utc": "2026-12-18T22:16:23Z",
-  "tested_commit": null,
+  "checked_at_utc": "2026-12-18T22:23:24Z",
+  "tested_commit": "b0f2ca25c",
   "checks": {
     "local_chat_protocol": "pass",
     "agentverse_mailbox": "pass",
-    "asi_one_second_account": "pending",
+    "asi_one_second_account": "pending: confirm the ASI:One account differs from the Agentverse owner",
     "event_listing": "pending",
-    "restart_same_seed": "pending",
+    "restart_same_seed": "pass",
     "agentverse_search": "pass",
-    "mailbox_round_trip": "pass"
+    "mailbox_round_trip": "pass",
+    "asi_one_chat": "pass (owner-observed in ASI:One, 2026-12-18)"
   },
   "status": "registered"
 }
