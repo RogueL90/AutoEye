@@ -1,0 +1,20 @@
+{
+  "role": "geo",
+  "owner": "A",
+  "address": "agent1qgv89wj4x30x0effptd5x6xenrzy60wk9v8gq583asq0nud7hn59jwjhcy7",
+  "handle": null,
+  "profile_url": null,
+  "listing_url": null,
+  "example": "Show a 15-minute search area at the demo lot.",
+  "observed_result": null,
+  "checked_at_utc": null,
+  "tested_commit": null,
+  "checks": {
+    "local_chat_protocol": "pass",
+    "agentverse_mailbox": "pending",
+    "asi_one_second_account": "pending",
+    "event_listing": "pending",
+    "restart_same_seed": "pending"
+  },
+  "status": "pending"
+}
