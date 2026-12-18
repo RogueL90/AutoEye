@@ -3,45 +3,27 @@
 import asyncio
 import os
 import secrets
-from collections import OrderedDict
 from pathlib import Path
 from uuid import uuid4
 
-from uagents import Agent, Model, Protocol
+from uagents import Agent, Model
 from uagents.dispatch import dispatcher
 from uagents_core.contrib.protocols.chat import (
     ChatAcknowledgement,
     ChatMessage,
     EndSessionContent,
     TextContent,
-    chat_protocol_spec,
 )
 
-from .samples import EXAMPLES, PORTS, public_demo
+from autoeye.agent import (
+    build_chat_protocol,
+    build_internal_protocol,
+    port_for,
+    public_responder,
+)
+from autoeye.contracts import Role
 
-
-def chat_protocol(role):
-    protocol = Protocol(spec=chat_protocol_spec)
-    seen = OrderedDict()
-
-    @protocol.on_message(ChatMessage)
-    async def respond(ctx, sender, msg):
-        await ctx.send(sender, ChatAcknowledgement(acknowledged_msg_id=msg.msg_id))
-        key = (sender, msg.msg_id)
-        if key in seen:
-            return
-        seen[key] = True
-        if len(seen) > 1024:
-            seen.popitem(last=False)
-        text = " ".join(item.text for item in msg.content if isinstance(item, TextContent))
-        reply = await public_demo(role, text)
-        await ctx.send(sender, ChatMessage(content=[TextContent(text=reply), EndSessionContent()]))
-
-    @protocol.on_message(ChatAcknowledgement)
-    async def acknowledged(ctx, sender, msg):
-        pass
-
-    return protocol
+from .samples import EXAMPLES
 
 
 def private_seed(role):
@@ -63,14 +45,15 @@ def local_agent(role):
     agent = Agent(
         name=f"autoeye-{role}",
         seed=private_seed(role),
-        port=PORTS[role],
+        port=port_for(Role(role)),
         mailbox=False,
         publish_agent_details=False,
         enable_agent_inspector=False,
         mark_inactive_on_shutdown=False,
         loop=asyncio.get_running_loop(),
     )
-    agent.include(chat_protocol(role), publish_manifest=False)
+    agent.include(build_chat_protocol(Role(role), public_responder(Role(role))), publish_manifest=False)
+    agent.include(build_internal_protocol(Role(role)))
     return agent
 
 

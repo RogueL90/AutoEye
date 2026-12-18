@@ -1,4 +1,4 @@
-uagents==0.24.2
+uagents==0.27.0
 Pillow>=10.4
 opencv-python-headless>=4.10
 numpy>=1.26
