@@ -3,6 +3,20 @@
 from .geo import geo_public_demo, handle_area_compute
 from .notification import notification_public_demo
 
+# Shown on the Agentverse / ASI:One profile (scripts/publish_agents.py).
+STARTER_PROMPTS = {
+    "notification": [
+        "Preview a departure at 2:34 PM in W3.",
+        "Preview a blocked camera at 9:05 AM in E2.",
+        "What can AutoEye do?",
+    ],
+    "geo": [
+        "Show a 15-minute search area at the demo lot.",
+        "Search area for 1 hour from the east lot at 15 mph.",
+        "30 minute area from Exit 02.",
+    ],
+}
+
 # (role, kind) → async handle(job, ctx). Filled as jobs land in the shared scaffold.
 HANDLERS: dict = {
     ("geo", "area.compute"): handle_area_compute,

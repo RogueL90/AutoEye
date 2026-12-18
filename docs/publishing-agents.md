@@ -21,7 +21,20 @@ The factory provides the Chat Protocol (acknowledge, deduplicate on sender and m
 
 Ports: geo 8200, notification 8201, camera 8202, coverage 8203, guard 8204, vision 8205, privacy 8206, evidence 8207.
 
-## Publish one role (needs the account owner's sign-in)
+## Publish one role (automated)
+
+```bash
+# .env.autoeye: AE_AGENT_MODE=mailbox (optional AE_HANDLE_<ROLE>; default handle autoeye-<role>)
+AGENTVERSE_API_KEY=<key from agentverse.ai → API Keys> python scripts/publish_agents.py --roles coverage,camera,guard
+python scripts/ae.py up --mode replay --roles coverage,camera,guard     # keep running: polls the mailbox
+python scripts/chat_smoke.py coverage "Which demo lot has better coverage and fewer theft reports?"
+```
+
+`publish_agents.py` uses the SDK's `register_agent`: it proves ownership of the address with the seed, then registers the role as a **mailbox** agent with its name, handle, description, readme (`profiles/<role>.md`), starter prompts (`STARTER_PROMPTS` in your domain `__init__`) and protocol digests, and marks it active. `--check` only reads the record. The key is read from the environment only. Export `STARTER_PROMPTS = {"<role>": [...]}` from your domain package.
+
+The ASI:One check (second account) and the event marketplace listing still need a person.
+
+## Publish one role manually (fallback)
 
 1. In `.env.autoeye` set `AE_AGENT_MODE=mailbox` and optionally `AE_HANDLE_<ROLE>=<unique handle>`.
 2. Run `python -m autoeye.agent --role <role>`. The log prints an **Agent inspector** link.
