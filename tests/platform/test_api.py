@@ -192,3 +192,11 @@ def test_parking_compare_fixture(signed_in):
     for q in ("category=theft&days=30", "category=from_vehicle&days=90&lat=37.79&lon=-122.39"):
         assert signed_in.get(f"/ae/v1/parking/compare?{q}").status_code == 200
     assert signed_in.get("/ae/v1/parking/compare?days=45").status_code == 422
+
+
+def test_lot_camera_stream(signed_in, client):
+    r = signed_in.get("/ae/v1/cameras/park-01/stream", headers={"Range": "bytes=0-99"})
+    assert r.status_code == 206 and r.headers["content-type"] == "video/mp4" and len(r.content) == 100
+    assert signed_in.get("/ae/v1/cameras/park-02/stream").json()["error"]["code"] == "stream_unavailable"
+    signed_in.cookies.clear()
+    assert signed_in.get("/ae/v1/cameras/park-01/stream").status_code == 401

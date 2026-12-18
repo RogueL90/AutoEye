@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from autoeye.core import auth, db, events
 from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import catalog, coverage, read, sources, work
@@ -182,6 +183,33 @@ def preview(camera_id: str, owner: Owner):
             "X-Time-Basis": camera["time_basis"],
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/cameras/{camera_id}/stream")
+def stream(camera_id: str, owner: Owner):
+    """The camera's approved video feed (byte ranges supported). Replay feeds only for now."""
+    setup_catalog()
+    with db.read() as tx:
+        camera = sources.describe(
+            require(tx.execute("SELECT * FROM cameras WHERE id=?", (camera_id,)).fetchone())
+        )
+    config = sources.source(camera_id)
+    if not camera["can_preview"] or config["capabilities"].get("preview") is not True:
+        raise problem(503, "preview_unavailable", "Preview permission unavailable")
+    if config.get("kind") != "replay":
+        raise problem(503, "stream_unavailable", "This camera sends still frames, not video")
+    file = sources.asset(config)
+    if file.suffix.lower() != ".mp4":
+        raise problem(503, "stream_unavailable", "This camera has no browser-playable video")
+    return FileResponse(
+        file,
+        media_type="video/mp4",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Time-Basis": camera["time_basis"],
         },
     )
 
