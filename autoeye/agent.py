@@ -289,21 +289,28 @@ def create_agent(role: Role, responder: Responder | None = None, on_notice=None)
         kwargs["endpoint"] = [f"http://127.0.0.1:{port}/submit"]
     agent = Agent(**kwargs)
 
-    responder = responder or public_responder(role)
     on_ack = None
     if role is Role.NOTIFICATION:
-        delayed = DelayedTest()
-        base = responder
+        from .platform import chat as gateway, delivery
 
-        async def responder(ctx, sender, text):  # noqa: F811 - wraps the public responder
+        delayed = DelayedTest()
+        base = responder or gateway.respond
+
+        async def responder(ctx, sender, text):  # noqa: F811 - test hook, then gateway
             return delayed.handle(sender, text, ctx) or await base(ctx, sender, text)
 
         @agent.on_interval(period=1.0)
-        async def _flush_delayed(ctx: Context):
+        async def _deliver(ctx: Context):
             await delayed.flush(ctx)
+            try:
+                await delivery.flush(ctx)
+            except Exception:
+                ctx.logger.exception("outbox flush failed")
 
         async def on_ack(ctx, sender, msg):
-            ctx.logger.debug("ack %s from %s", msg.acknowledged_msg_id, mask(sender))
+            delivery.ack(str(msg.acknowledged_msg_id))
+    else:
+        responder = responder or public_responder(role)
 
     agent.include(build_chat_protocol(role, responder, on_ack), publish_manifest=True)
     agent.include(build_internal_protocol(role, on_notice))
