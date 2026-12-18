@@ -8,10 +8,11 @@ from functools import wraps
 from importlib.metadata import version
 from pathlib import Path
 
-from fastapi import HTTPException
 from pydantic import Field
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen.canvas import Canvas
+
+from autoeye.core.errors import ApiError
 
 from .common import (
     digest,
@@ -83,6 +84,8 @@ def freeze(tx, owner, cid, request):
         from autoeye.parking.read import read_incident
 
         i = read_incident(tx, owner, iid)
+        if not i:
+            raise error(404, "not_found", "Incident unavailable")
         if i["watch_id"] != case["watch_id"] or i["state"] != "reviewed" or not i["image_id"]:
             raise error(409, "review_required", "A reviewed Guard frame is required")
         items.append(
@@ -159,8 +162,8 @@ def block_unavailable(fn):
 
         try:
             return fn(job)
-        except (FileNotFoundError, HTTPException) as exc:
-            if isinstance(exc, HTTPException) and exc.status_code not in (404, 409, 410):
+        except (FileNotFoundError, ApiError) as exc:
+            if isinstance(exc, ApiError) and exc.status not in (404, 409, 410):
                 raise
             eid = job.payload["export_id"]
             with db.tx() as tx:

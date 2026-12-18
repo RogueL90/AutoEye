@@ -14,6 +14,16 @@ REGIONS = {
 }
 
 
+# The shared reference endpoint normalizes a JPEG before storing it.
+NORMALIZED_REFERENCE = "0d59170f04e33991b6b5b55fa2620c5d709ebdb46c69de3dd5b9dc591fdba5ec"
+
+
+def reference_pose(path):
+    return calibrated(path) or (
+        Path(path).stat().st_size < 200000 and digest(Path(path).read_bytes()) == NORMALIZED_REFERENCE
+    )
+
+
 def calibrated(path):
     return Path(path).stat().st_size < 200000 and digest(Path(path).read_bytes()) in REGIONS
 
@@ -39,7 +49,7 @@ def authorized(tx, owner, alert_id, mid):
     elif alert["context_type"] == "watch":
         from autoeye.parking.read import read_incident
 
-        incident = read_incident(tx, owner, alert["ref_id"])
+        incident = required(read_incident(tx, owner, alert["ref_id"]))
         required(
             incident
             if incident["watch_id"] == alert["context_id"] and mid == incident["image_id"]

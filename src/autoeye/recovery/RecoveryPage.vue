@@ -155,14 +155,15 @@ async function draftInput(event) {
     <template v-if="current">
       <div class="ae-block">
         <div class="ae-line">
-          <strong>{{ current.state }}</strong
-          ><small>{{ current.source_count }} sources</small>
+          <strong>{{ current.state }}</strong><small>{{ current.source_count }} sources</small>
         </div>
         <p>Last reported · {{ when(current.last_seen_at) }}</p>
         <small
           >Coverage starts
           {{
-            current.available_from ? when(current.available_from) : 'when timed footage is available'
+            current.available_from
+              ? when(current.available_from)
+              : 'when timed footage is available'
           }}</small
         >
       </div>
@@ -219,7 +220,9 @@ async function draftInput(event) {
               @change="file = $event.target.files[0]"
             />
             <label
-              >Recording time (device timezone, optional)<input v-model="observed" type="datetime-local"
+              >Recording time (device timezone, optional)<input
+                v-model="observed"
+                type="datetime-local"
             /></label>
             <button
               v-if="store.point"

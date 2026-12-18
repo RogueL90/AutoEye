@@ -98,8 +98,12 @@ function resetSelection() {
             placeholder="Include only what you observed."
           ></textarea>
         </label>
-        <label>Report number (optional)<input type="text" v-model="number" maxlength="180" /></label>
-        <button class="ae-primary" :disabled="busy || !selected.length">Prepare masked previews</button>
+        <label
+          >Report number (optional)<input type="text" v-model="number" maxlength="180"
+        /></label>
+        <button class="ae-primary" :disabled="busy || !selected.length"
+          >Prepare masked previews</button
+        >
       </form>
     </template>
     <template v-else-if="record.state === 'review'">
@@ -124,12 +128,7 @@ function resetSelection() {
       >
     </template>
     <p v-else role="alert">Download blocked. {{ record.reason }}</p>
-    <button
-      v-if="record && !job"
-      @click="resetSelection"
-    >
-      Change selection
-    </button>
+    <button v-if="record && !job" @click="resetSelection"> Change selection </button>
     <p>Downloading does not file a police report.</p>
     <a
       href="https://www.sanfranciscopolice.org/get-service/police-reports"

@@ -1,52 +1,26 @@
-import hashlib
 import json
 import os
-from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from datetime import timedelta
 
-from fastapi import HTTPException
+from autoeye.core import media
+from autoeye.core.errors import ApiError as error
+from autoeye.core.util import dumps, iso, later, parse_iso, uid
+from autoeye.core.util import sha256_hex as digest
 
-
-def uid():
-    return str(uuid4())
+__all__ = ["uid", "digest", "dumps", "error"]
 
 
 def now(seconds=0):
-    return (
-        (datetime.now(UTC) + timedelta(seconds=seconds))
-        .isoformat(timespec="milliseconds")
-        .replace("+00:00", "Z")
-    )
+    return later(seconds=seconds)
 
 
 def timestamp(value, ms=0):
     if not value:
         return None
     try:
-        dt = datetime.fromisoformat(value)
-        if dt.tzinfo is None:
-            raise ValueError
-    except (TypeError, ValueError) as exc:
+        return iso(parse_iso(value) + timedelta(milliseconds=ms))
+    except (TypeError, ValueError, AttributeError, OverflowError) as exc:
         raise error(422, "invalid_time", "Include a date, time and timezone") from exc
-    return (
-        (dt.astimezone(UTC) + timedelta(milliseconds=ms))
-        .isoformat(timespec="milliseconds")
-        .replace("+00:00", "Z")
-    )
-
-
-def dumps(data):
-    return json.dumps(data, sort_keys=True, allow_nan=False, separators=(",", ":"))
-
-
-def digest(value):
-    return hashlib.sha256(value.encode() if isinstance(value, str) else value).hexdigest()
-
-
-def error(status, code, message):
-    return HTTPException(
-        status, detail={"code": code, "message": message, "retryable": status in (429, 503)}
-    )
 
 
 def required(row):
@@ -75,10 +49,7 @@ def media_row(tx, owner, mid):
 
 
 def pin(tx, mid, kind, parent):
-    tx.execute(
-        "INSERT OR IGNORE INTO media_refs(media_id,parent_type,parent_id) VALUES (?,?,?)",
-        (mid, kind, parent),
-    )
+    media.ref(tx, mid, kind, parent)
 
 
 def queue(tx, owner, role, kind, payload, key, *, parent=None, via="fetch"):

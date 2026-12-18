@@ -94,7 +94,9 @@ function locate() {
               }"
             ></i>
           </div>
-          <figcaption>Manual comparison region · +{{ (item.offset_ms / 1000).toFixed(2) }} s</figcaption>
+          <figcaption
+            >Manual comparison region · +{{ (item.offset_ms / 1000).toFixed(2) }} s</figcaption
+          >
         </figure>
       </div>
       <video v-if="item.clip_id" controls :src="contentUrl(item.clip_id)"></video>
@@ -107,13 +109,16 @@ function locate() {
           <b>{{ key }}</b> · {{ item[key].join(', ') || 'None' }}
         </p>
         <small
-          >Review in ASI:One. Similarity is a comparison of observed details, not a probability.</small
+          >Review in ASI:One. Similarity is a comparison of observed details, not a
+          probability.</small
         >
       </div>
       <small>{{ when(item.observed_at, item.time_basis) }} · {{ item.time_basis }}</small>
       <template v-if="item.point">
         <button class="ae-primary" @click="locate">Show from my location</button>
-        <button v-if="store.point" @click="show(store.point, 'Selected pin')">Use selected pin</button>
+        <button v-if="store.point" @click="show(store.point, 'Selected pin')"
+          >Use selected pin</button
+        >
         <button @click="show(origin, 'Reported place')">Use reported place</button>
         <p role="status">{{ notice }}</p>
       </template>

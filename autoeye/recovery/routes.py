@@ -10,11 +10,17 @@ from pydantic import BaseModel, Field
 from autoeye.core import auth, db
 
 from . import exports, service, uploads
-from .common import emit, error, lease, now, queue, required, wire
+from .common import error, now, queue, required, wire
 from .ingest import case_snapshot, owned_case, sighting
 
 router = APIRouter(tags=["recovery"])
-Owner = Annotated[str, Depends(auth.owner)]
+
+
+def owner_id(who: auth.Owner = Depends(auth.owner)):
+    return who.owner_id
+
+
+Owner = Annotated[str, Depends(owner_id)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=180)]
 
 
@@ -36,12 +42,6 @@ class Page(BaseModel):
 
 
 Paging = Annotated[Page, Depends()]
-
-
-class Change(service.Input):
-    state: Literal["searching", "paused", "closed"] | None = None
-    report_number: str | None = None
-    version: int = Field(ge=1)
 
 
 @router.post("/vehicles", status_code=201)
@@ -79,49 +79,9 @@ def detail(owner: Owner, cid: str):
         return case_snapshot(tx, owner, cid)
 
 
-def change(tx, owner, cid, body):
-    old = owned_case(tx, owner, cid)
-    if old["version"] != body.version or old["state"] == "closed":
-        raise error(409, "stale", "Refresh this case")
-    state = body.state or old["state"]
-    changed = state != old["state"] or (body.state == "searching" and old["search_until"] <= now())
-    expiry = lease() if changed and state == "searching" else old["search_until"]
-    number = body.report_number if "report_number" in body.model_fields_set else old["report_number"]
-    tx.execute(
-        """UPDATE cases SET state=?,report_number=?,search_until=?,version=version+1,
-                revision=revision+?,updated_at=?,area_id=CASE WHEN ? THEN NULL ELSE area_id END WHERE id=?""",
-        (state, number, expiry, int(changed), now(), changed, cid),
-    )
-    if number != old["report_number"]:
-        tx.execute(
-            "UPDATE exports SET state='blocked',reason='Report changed',version=version+1 WHERE case_id=?",
-            (cid,),
-        )
-    if state == "closed":
-        tx.execute("UPDATE invites SET revoked_at=? WHERE case_id=?", (now(), cid))
-        tx.execute(
-            """UPDATE jobs SET state='cancelled' WHERE owner_id=? AND state='queued' AND kind IN
-              ('vision.scan','area.compute','search.plan') AND json_extract(payload_json,'$.case_id')=?""",
-            (owner, cid),
-        )
-    elif changed and state == "searching":
-        service.area_job(tx, owner, cid)
-    emit(tx, owner, "case.updated", cid, cid, state=state)
-    queue(
-        tx,
-        owner,
-        "notification",
-        "case.changed",
-        {"case_id": cid, "version": body.version + 1, "reason": state},
-        f"case:{cid}:{body.version + 1}",
-    )
-    return case_snapshot(tx, owner, cid)
-
-
 @router.patch("/cases/{cid}")
-def update(owner: Owner, cid: str, body: Change):
-    with db.tx() as tx:
-        return change(tx, owner, cid, body)
+def update(owner: Owner, cid: str, body: service.Change, key: Key):
+    return service.update_case(owner, cid, body.model_dump(exclude_unset=True), key)
 
 
 @router.delete("/cases/{cid}", status_code=202)
@@ -129,7 +89,7 @@ def remove(owner: Owner, cid: str):
     with db.tx() as tx:
         row = owned_case(tx, owner, cid)
         if row["state"] != "closed":
-            change(tx, owner, cid, Change(state="closed", version=row["version"]))
+            service.change(tx, owner, cid, service.Change(state="closed", version=row["version"]))
         tx.execute(
             "UPDATE exports SET state='blocked',reason='Deletion requested' WHERE case_id=?", (cid,)
         )

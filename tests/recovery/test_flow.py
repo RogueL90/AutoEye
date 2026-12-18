@@ -16,11 +16,15 @@ from autoeye.recovery.service import create_case
 
 @pytest.fixture
 def api(core, monkeypatch, body):
+    from conftest import owner
+
+    from autoeye.core import auth, errors
     from autoeye.recovery import routes
 
-    monkeypatch.setattr(routes, "db", core)
     router = routes.router
     app = FastAPI()
+    errors.install(app)
+    app.dependency_overrides[auth.owner] = owner
     app.include_router(router)
     monkeypatch.setenv("AE_DROP_ORIGIN", "http://localhost:4173")
     case = create_case("me", body, uid())
@@ -142,9 +146,16 @@ def test_previews(api, core):
     sid = add_lead(core, c, cid)
     item = c.get("/sightings/" + sid).json()
     with core.tx() as tx:
-        tx.execute("INSERT INTO alerts VALUES ('alert','me','case',?,?)", (cid, sid))
+        tx.execute(
+            "INSERT INTO alerts(id,owner_id,kind,context_type,context_id,ref_id,created_at,updated_at) VALUES ('alert','me','possible_sighting','case',?,?,?,?)",
+            (cid, sid, now(), now()),
+        )
     job = SimpleNamespace(
-        owner_id="me", trace_id=uid(), payload={"alert_id": "alert", "media_id": item["frame_id"]}
+        id=uid(),
+        role="privacy",
+        owner_id="me",
+        trace_id=uid(),
+        payload={"alert_id": "alert", "media_id": item["frame_id"]},
     )
     result = asyncio.run(HANDLERS["privacy", "privacy.preview"](job, None))
     assert asyncio.run(HANDLERS["privacy", "privacy.preview"](job, None)) == result
@@ -153,9 +164,9 @@ def test_previews(api, core):
     with Image.open(core.path("me", result["preview_id"])) as photo:
         assert max(photo.getpixel((285, 355))) < 10 and not photo.getexif()
     job.payload["media_id"] = item["crop_id"]
-    from fastapi import HTTPException
+    from autoeye.core.errors import ApiError
 
-    with pytest.raises(HTTPException):
+    with pytest.raises(ApiError):
         asyncio.run(HANDLERS["privacy", "privacy.preview"](job, None))
     with core.tx() as tx:
         tx.execute("UPDATE sightings SET frame_id=crop_id WHERE id=?", (sid,))
@@ -182,8 +193,18 @@ def test_invalid_upload_and_pause(api, core, monkeypatch):
     assert upload(c, url + "/uploads", "rear.jpg").status_code == 413
     assert c.patch(url, json={"state": "paused", "version": 1}).json()["revision"] == 2
     assert upload(c, url + "/uploads", "rear.jpg").status_code == 409
-    assert c.patch(url, json={"state": "searching", "version": 2}).json()["revision"] == 3
-    assert c.patch(url, json={"state": "closed", "version": 3}).status_code == 200
+    assert (
+        c.patch(
+            url, headers={"Idempotency-Key": uid()}, json={"state": "searching", "version": 2}
+        ).json()["revision"]
+        == 3
+    )
+    assert (
+        c.patch(
+            url, headers={"Idempotency-Key": uid()}, json={"state": "closed", "version": 3}
+        ).status_code
+        == 200
+    )
     assert c.patch(url, json={"state": "searching", "version": 4}).status_code == 409
 
 

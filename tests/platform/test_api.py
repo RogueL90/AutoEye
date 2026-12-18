@@ -40,7 +40,8 @@ def test_error_shape_and_security_headers(client):
 
 
 def test_pending_domain_routes_are_typed_503(signed_in):
-    r = signed_in.get("/ae/v1/cases")
+    assert signed_in.get("/ae/v1/cases").status_code == 200
+    r = signed_in.get("/ae/v1/cases/placeholder/pending")
     assert r.status_code == 503 and r.json()["error"]["code"] == "feature_pending"
     assert signed_in.get("/ae/v1/nonsense").status_code == 404
 

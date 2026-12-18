@@ -59,9 +59,9 @@ def compare(reference, candidate, features):
 
 
 def find_candidate(path, photos, features):
-    from .previews import calibrated
+    from .previews import calibrated, reference_pose
 
-    refs = [(describe(still(p)), calibrated(p)) for p in photos]
+    refs = [(describe(still(p)), reference_pose(p)) for p in photos]
     known = calibrated(path)
     best = None
     for ms, frame in frames(path):

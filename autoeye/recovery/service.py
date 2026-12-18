@@ -70,13 +70,13 @@ def vehicle(tx, owner, vid):
     return wire(tx.execute("SELECT * FROM vehicles WHERE id=? AND owner_id=?", (vid, owner)).fetchone())
 
 
-def add_vehicle(tx, owner, body):
+def add_vehicle(tx, owner, body, *, fixture_id=None):
     info = checked(Vehicle, body)
     from .vision import WEIGHTS
 
     if any(not cue or cue.casefold() in WEIGHTS for cue in info["features"]):
         raise error(422, "feature", "Use distinguishing features separate from standard attributes")
-    vid, at = uid(), now()
+    vid, at = fixture_id or uid(), now()
     for mid in info["photo_ids"]:
         if media_row(tx, owner, mid)["kind"] not in ("photo", "snapshot"):
             raise error(422, "reference_required", "Supply an original vehicle photo")
@@ -101,13 +101,13 @@ def add_vehicle(tx, owner, body):
 def guard(tx, owner, fields):
     from autoeye.parking.read import guard_context
 
-    return guard_context(tx, owner, fields["watch_id"], fields["incident_id"])
+    return required(guard_context(tx, owner, fields["watch_id"], fields["incident_id"]))
 
 
 def draft(tx, owner, did):
     row = required(
         tx.execute(
-            """SELECT * FROM asi_drafts WHERE id=? AND owner_id=? AND expires_at>?""",
+            """SELECT * FROM asi_drafts WHERE id=? AND owner_id=? AND state='open' AND expires_at>?""",
             (did, owner, now()),
         ).fetchone()
     )
@@ -155,11 +155,14 @@ def draft(tx, owner, did):
     }
 
 
-def validate_draft(owner_id, draft_id):
+def validate_draft(owner_id, draft_id, version=None):
     from autoeye.core import db
 
     with db.read() as tx:
-        return draft(tx, owner_id, draft_id)
+        result = draft(tx, owner_id, draft_id)
+        if version is not None and result["version"] != version:
+            raise error(409, "draft_changed", "Review the latest draft before confirming")
+        return result
 
 
 def once(owner, verb, key, body, action):
@@ -235,7 +238,8 @@ def create_case(owner_id, body, key, draft_id=None):
                 raise error(409, "draft_changed", "Review the latest draft before confirming")
             facts = current["normalized"]
             tx.execute(
-                "UPDATE asi_drafts SET expires_at=? WHERE id=? AND owner_id=?", (now(), draft_id, owner)
+                "UPDATE asi_drafts SET state='confirmed',updated_at=? WHERE id=? AND owner_id=?",
+                (now(), draft_id, owner),
             )
         wid, iid, vid = (facts.get(k) for k in ("watch_id", "incident_id", "vehicle_id"))
         ctx = None
@@ -397,3 +401,62 @@ def case_summary(owner_id, case_id):
             item = sighting(tx, owner_id, row[0])
             facts.append({**item, "source": "possible visual match"})
         return {"case": case, "facts": timeline(facts)}
+
+
+class Change(Input):
+    state: Literal["searching", "paused", "closed"] | None = None
+    report_number: str | None = None
+    version: int = Field(ge=1)
+
+
+def change(tx, owner, cid, body):
+    old = owned_case(tx, owner, cid)
+    if old["version"] != body.version or old["state"] == "closed":
+        raise error(409, "stale", "Refresh this case")
+    state = body.state or old["state"]
+    changed = state != old["state"] or (body.state == "searching" and old["search_until"] <= now())
+    expiry = lease() if changed and state == "searching" else old["search_until"]
+    number = body.report_number if "report_number" in body.model_fields_set else old["report_number"]
+    tx.execute(
+        """UPDATE cases SET state=?,report_number=?,search_until=?,version=version+1,
+                revision=revision+?,updated_at=?,area_id=CASE WHEN ? THEN NULL ELSE area_id END WHERE id=?""",
+        (state, number, expiry, int(changed), now(), changed, cid),
+    )
+    if number != old["report_number"]:
+        tx.execute(
+            "UPDATE exports SET state='blocked',reason='Report changed',version=version+1 WHERE case_id=?",
+            (cid,),
+        )
+    if state == "closed":
+        tx.execute("UPDATE invites SET revoked_at=? WHERE case_id=?", (now(), cid))
+        tx.execute(
+            """UPDATE jobs SET state='cancelled' WHERE owner_id=? AND state='queued' AND kind IN
+              ('vision.scan','area.compute','search.plan') AND json_extract(payload_json,'$.case_id')=?""",
+            (owner, cid),
+        )
+    elif changed and state == "searching":
+        area_job(tx, owner, cid)
+    emit(tx, owner, "case.updated", cid, cid, state=state)
+    queue(
+        tx,
+        owner,
+        "notification",
+        "case.changed",
+        {"case_id": cid, "version": body.version + 1, "reason": state},
+        f"case:{cid}:{body.version + 1}",
+    )
+    return case_snapshot(tx, owner, cid)
+
+
+def update_case(owner_id, case_id, body, key):
+    try:
+        update = Change.model_validate(body)
+    except ValidationError as exc:
+        raise error(422, "validation", "Invalid recovery update") from exc
+    return once(
+        owner_id,
+        "update:" + case_id,
+        key,
+        update.model_dump(exclude_unset=True),
+        lambda tx: change(tx, owner_id, case_id, update),
+    )

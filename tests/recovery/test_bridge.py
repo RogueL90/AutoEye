@@ -13,6 +13,7 @@ async def test_delivery(core, monkeypatch):
     monkeypatch.setenv("BAND_EVIDENCE_ID", src)
     monkeypatch.setenv("BAND_PRIVACY_ID", dst)
     monkeypatch.setenv("AE_BAND_ENABLED", "false")
+    trace = uid()
     with core.tx() as tx:
         job = core.enqueue(
             tx,
@@ -21,12 +22,12 @@ async def test_delivery(core, monkeypatch):
             kind="privacy.redact",
             payload={},
             dedupe="one",
-            trace_id=uid(),
+            trace_id=trace,
         )
     env = {
         "v": 1,
         "job_id": job["id"],
-        "trace_id": job["trace_id"],
+        "trace_id": trace,
         "from_role": "evidence",
         "to_role": "privacy",
         "kind": "privacy.redact",

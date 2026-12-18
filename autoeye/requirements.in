@@ -13,3 +13,4 @@ cryptography
 pytest
 pytest-asyncio
 Pillow>=10.4
+-r recovery/requirements.in
