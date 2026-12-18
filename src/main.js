@@ -18,6 +18,16 @@ const application = startPageLocale(document).then(() =>
   }),
 );
 
+// AutoEye: start the overlay shell when requested (?autoeye=… or an ASI:One #t= link).
+// The token is read and stripped from the URL before the application starts.
+const autoEyeLink = location.hash.match(/(?:^#|&)t=([A-Za-z0-9_-]{16,200})/)?.[1] ?? null;
+if (autoEyeLink) history.replaceState(history.state, '', location.pathname + location.search);
+const autoEyeRequested = autoEyeLink !== null || new URLSearchParams(location.search).has('autoeye');
+if (autoEyeRequested)
+  import('./autoeye/mount.js')
+    .then((m) => m.mountAutoEye(autoEyeLink))
+    .catch((error) => console.error('AutoEye failed to start:', error));
+
 application
   .then((app) => app.start())
   .catch((error) => {
