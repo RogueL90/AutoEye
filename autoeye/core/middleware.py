@@ -6,6 +6,7 @@ Idempotency     Idempotency-Key on POST/PATCH/DELETE: same request replays the
 """
 
 import json
+from urllib.parse import urlsplit
 
 from .. import config
 from . import auth, db
@@ -38,6 +39,13 @@ class RequestContext:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers = dict(scope["headers"])
+        drop_host = urlsplit(config.get("AE_DROP_ORIGIN")).hostname
+        if drop_host and drop_host not in {urlsplit(origin).hostname for origin in auth.allowed_origins()}:
+            host = headers.get(b"host", b"").decode("latin-1").split(":")[0].lower()
+            if host == drop_host and (scope["method"], scope["path"]) not in {
+                ("GET", "/ae/v1/drop"), ("POST", "/ae/v1/drop/uploads")
+            }:
+                return await _send_json(send, 404, error_body("not_found", "Unknown upload route.", False))
         rid = headers.get(b"x-request-id", b"").decode()[:64] or "req-" + uid()[:12]
         token = request_id_var.set(rid)
         limit = config.get_int("AE_MAX_UPLOAD_MB", 100) * 1024 * 1024 + 64 * 1024
@@ -70,6 +78,11 @@ class Idempotency:
             return await self.app(scope, receive, send)
         path, method = scope["path"], scope["method"]
         if not path.startswith(self.prefix) or (method, path) in EXEMPT:
+            return await self.app(scope, receive, send)
+        # Recovery verifies expiry/revocation on every guest retry and hashes the file
+        # independently of multipart boundaries. Never cache an invite URL or its QR.
+        if method == "POST" and (path == self.prefix + "/drop/uploads" or
+                                 (path.startswith(self.prefix + "/cases/") and path.endswith("/invites"))):
             return await self.app(scope, receive, send)
         headers = {k.decode().lower(): v.decode("latin-1") for k, v in scope["headers"]}
         owner_scope = auth.scope_for(headers, path)

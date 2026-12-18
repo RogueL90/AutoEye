@@ -1,19 +1,123 @@
-"""C · cross-domain persistence used by Camera (B) and Geo (A). STUB from A's seed commit.
+"""Transaction-local seams called by the Geo and Camera agents."""
 
-Importable with no agent or server side effects. C replaces the bodies; keep signatures.
-"""
+from .common import (
+    digest,
+    dumps,
+    emit,
+    error,
+    media_row,
+    now,
+    pin,
+    required,
+    timestamp,
+    uid,
+    wire,
+)
 
 
-def register_source(tx, *, owner_id, case_id, kind, media_id, point, observed_at, time_basis, camera_id=None):
-    """Register a media source for a case atomically → (source_id, created)."""
-    raise NotImplementedError("register_source arrives with the recovery merge")
+def owned_case(tx, owner_id, case_id):
+    return required(
+        tx.execute("SELECT * FROM cases WHERE owner_id=? AND id=?", (owner_id, case_id)).fetchone()
+    )
 
 
 def case_snapshot(tx, owner_id, case_id):
-    """{id, state, revision, origin, last_seen_at, area_id, ...} or None when not this owner's case."""
-    return None
+    data = wire(owned_case(tx, owner_id, case_id))
+    params = (owner_id, case_id)
+    data["source_count"], data["available_from"] = tx.execute(
+        """SELECT count(*),min(CASE WHEN time_basis NOT IN ('unknown','received') THEN observed_at END)
+           FROM sources WHERE owner_id=? AND case_id=?""",
+        params,
+    ).fetchone()
+    data["candidate_count"] = tx.execute(
+        "SELECT count(*) FROM sightings WHERE owner_id=? AND case_id=?", params
+    ).fetchone()[0]
+    area = tx.execute(
+        "SELECT * FROM areas WHERE owner_id=? AND case_id=? AND id=? AND revision=?",
+        (*params, data["area_id"], data["revision"]),
+    ).fetchone()
+    data["area"] = wire(area) if area else None
+    return data
 
 
-def attach_area(tx, owner_id, case_id, revision, area_id) -> bool:
-    """Compare-and-swap: set the case's area only if its revision still matches."""
-    return False
+def attach_area(tx, owner_id, case_id, revision, area_id):
+    return bool(
+        tx.execute(
+            """UPDATE cases SET area_id=?,updated_at=? WHERE owner_id=? AND id=? AND revision=?
+        AND state='searching' AND search_until>? AND EXISTS
+        (SELECT 1 FROM areas WHERE owner_id=? AND case_id=? AND revision=? AND id=?)""",
+            (area_id, now(), owner_id, case_id, revision, now(), owner_id, case_id, revision, area_id),
+        ).rowcount
+    )
+
+
+def register_source(
+    tx, *, owner_id, case_id, kind, media_id, point, observed_at, time_basis, camera_id=None
+):
+    case = owned_case(tx, owner_id, case_id)
+    if case["state"] != "searching" or case["search_until"] <= now():
+        raise error(409, "inactive", "Search is inactive")
+    media = media_row(tx, owner_id, media_id)
+    observed_at = timestamp(observed_at)
+    if not observed_at:
+        time_basis = "unknown"
+    if point is not None and (
+        set(point) != {"lat", "lon"} or not -90 <= point["lat"] <= 90 or not -180 <= point["lon"] <= 180
+    ):
+        raise error(422, "point", "Invalid coordinates")
+    key = ["upload", media["sha256"]]
+    if kind == "camera":
+        key = [
+            kind,
+            camera_id,
+            media["sha256"],
+            observed_at if time_basis not in ("received", "unknown") else None,
+        ]
+    if kind == "guard":
+        key = [kind, case["incident_id"]]
+    dedupe = digest(dumps(key))
+    existing = tx.execute(
+        "SELECT id,observed_at FROM sources WHERE case_id=? AND dedupe_key=?", (case_id, dedupe)
+    ).fetchone()
+    if existing:
+        if observed_at and existing["observed_at"] and observed_at != existing["observed_at"]:
+            tx.execute(
+                "UPDATE sources SET reason='Conflicting reported times',version=version+1,updated_at=? WHERE id=?",
+                (now(), existing["id"]),
+            )
+        return existing["id"], False
+    sid, at = uid(), now()
+    tx.execute(
+        """INSERT INTO sources(id,owner_id,case_id,camera_id,kind,media_id,point_json,observed_at,
+        time_basis,received_at,state,dedupe_key,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)""",
+        (
+            sid,
+            owner_id,
+            case_id,
+            camera_id,
+            kind,
+            media_id,
+            dumps(point),
+            observed_at,
+            time_basis,
+            at,
+            dedupe,
+            at,
+            at,
+        ),
+    )
+    pin(tx, media_id, "source", sid)
+    emit(tx, owner_id, "source.updated", sid, case_id, state="pending")
+    return sid, True
+
+
+def sighting(tx, owner, sid):
+    row = tx.execute(
+        """SELECT s.*,m.camera_id,m.point_json,m.observed_at,m.time_basis,m.kind AS source_kind
+        FROM sightings s JOIN sources m ON m.id=s.source_id AND m.owner_id=s.owner_id AND m.case_id=s.case_id
+        WHERE s.owner_id=? AND s.id=?""",
+        (owner, sid),
+    ).fetchone()
+    item = wire(row)
+    item["observed_at"] = timestamp(item["observed_at"], item["offset_ms"])
+    return item

@@ -54,6 +54,11 @@ def resolve(owner_id: str, raw: str, request_key: str | None) -> dict:
         if parse_iso(row["expires_at"]) <= now():
             raise ApiError(410, "link_expired", "This link expired. Ask AutoEye to “show map” for a new one.")
         target = loads(row["target_json"])
+        if target.get("draft_id"):
+            d = tx.execute("SELECT version FROM asi_drafts WHERE id=? AND owner_id=?",
+                           (target["draft_id"], owner_id)).fetchone()
+            if d is not None:
+                target["draft_version"] = d["version"]
         tx.execute("UPDATE asi_links SET used_at=?, used_key=?, response_json=? WHERE id=?",
                    (iso(), request_key, dumps(target), row["id"]))
         return target

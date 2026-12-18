@@ -1,8 +1,5 @@
-"""C · Recovery domain (vision, privacy, evidence). Placeholder exports from A's seed commit;
-C replaces these on ae/c-recovery."""
+"""Vehicle recovery and privacy review."""
 
-HANDLERS: dict = {}
+from .agents import HANDLERS, public_demo
 
-
-async def public_demo(role: str, text: str) -> str:
-    return f"AutoEye {role} sample is not published from this build yet."
+__all__ = ["HANDLERS", "public_demo"]

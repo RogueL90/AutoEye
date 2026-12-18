@@ -111,6 +111,14 @@ def get(rd, owner_id: str, media_id: str) -> dict:
     row = rd.execute("SELECT * FROM media WHERE id=? AND owner_id=? AND state='ready'", (media_id, owner_id)).fetchone()
     if row is None:
         raise not_found("Media not found")
+    if row["kind"] == "archive" and db.table_exists(rd, "exports"):
+        # Recovery approvals can be revoked after the owner receives a download URL.
+        ready = rd.execute(
+            "SELECT 1 FROM exports WHERE owner_id=? AND archive_id=? AND state='ready'",
+            (owner_id, media_id),
+        ).fetchone()
+        if not ready or (row["expires_at"] and row["expires_at"] <= iso()):
+            raise not_found("Archive unavailable")
     return wire(row)
 
 

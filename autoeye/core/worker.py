@@ -13,7 +13,7 @@ import logging
 from .. import config
 from ..contracts import Role, WorkNotice
 from . import db, jobs
-from .util import iso, uid
+from .util import iso, uid, now, parse_iso
 
 log = logging.getLogger("autoeye.worker")
 REFRESH_S = 15
@@ -126,13 +126,13 @@ async def dispatch_tick(role: Role, agent_ctx) -> None:
                             to_role=row["to_role"], kind=row["kind"])
         via = row["via"]
         if via == "band":
-            sent = await _try_band(notice)
+            elapsed = (now() - parse_iso(row["created_at"])).total_seconds()
+            sent = elapsed < config.get_int("AE_BAND_TIMEOUT_SECONDS", 8) and await _try_band(notice)
             if sent:
                 with db.tx() as tx:
                     jobs.mark_sent(tx, row["id"], row["attempt"])
                 continue
-            if row["attempt"] * 2 >= config.get_int("AE_BAND_TIMEOUT_SECONDS", 8):
-                via = "fetch_fallback"  # recorded; never shown as a BAND success
+            via = "fetch_fallback"  # Disabled, failed or timed out before acceptance.
         address = peer_address(row["to_role"])
         if not address:
             log.warning("no AE_ADDRESS_%s configured; handoff %s waits", row["to_role"].upper(), row["job_id"])

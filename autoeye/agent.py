@@ -321,6 +321,18 @@ def create_agent(role: Role, responder: Responder | None = None, on_notice=None)
 
 def _install_worker(agent: Agent, role: Role):
     jobs_worker = worker.Worker(role)
+    band_task = None
+
+    if role in (Role.PRIVACY, Role.NOTIFICATION) and config.get_bool("AE_BAND_ENABLED"):
+        @agent.on_event("startup")
+        async def _receive_band(ctx: Context):
+            nonlocal band_task
+            from .recovery.band_bridge import listen
+
+            async def accept(data, sender_id, message_id):
+                return worker.accept_notice(WorkNotice(**data))
+
+            band_task = asyncio.create_task(listen(role.value, accept))
 
     @agent.on_interval(period=0.5)
     async def _work(ctx: Context):
@@ -332,6 +344,9 @@ def _install_worker(agent: Agent, role: Role):
 
     @agent.on_event("shutdown")
     async def _drain(ctx: Context):
+        if band_task is not None:
+            band_task.cancel()
+            await asyncio.gather(band_task, return_exceptions=True)
         await jobs_worker.drain()
 
 

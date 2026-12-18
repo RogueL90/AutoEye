@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>AutoEye · Share footage</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d1725;color:#eef6fc;font:16px/1.5 system-ui}main{margin:6vh auto;width:min(94%,460px);padding:24px}header{font-weight:700;color:#61e4bc;letter-spacing:.14em}h1{line-height:1.14}p,small{color:#bfd2e5}input,button{font:inherit;max-width:100%;accent-color:#61e4bc}input:not([type=checkbox]),button{display:block;width:100%;margin:8px 0 18px;padding:12px;border:1px solid #455a70;border-radius:10px;color:inherit;background:#16263a;color-scheme:dark}button{margin-top:24px;background:#61e4bc;color:#09241c;font-weight:700;cursor:pointer}button:disabled{opacity:.5}output{color:#ffdba7}
+</style></head><body><main><header>AUTOEYE</header><h1>Share a possible sighting</h1>
+<p>Only the case owner receives your file for vehicle recovery. It stays private until the owner reviews any masked material for export. Files remain while linked to the case.</p>
+<form><label>Photo or video<input required type="file" accept="image/jpeg,image/png,video/mp4,video/quicktime,video/webm"></label>
+<small>JPEG, PNG, MP4, MOV or WebM. Up to 100 MB and 3 minutes.</small><p></p>
+<label>Recording time on this device (optional)<input type="datetime-local"></label>
+<label><input required type="checkbox"> I have permission to share this footage for this investigation.</label>
+<button>Send securely</button></form><output role="status"></output></main>
+<script>
+const token=new URLSearchParams(location.hash.slice(1)).get('token')
+history.replaceState(null,'',location.pathname)
+const form=document.querySelector('form'),statusText=document.querySelector('output'),btn=form.querySelector('button')
+let key
+if(!token){form.hidden=true;statusText.textContent='Request a new link from the case owner.'}
+form.onchange=()=>{key=null}
+form.onsubmit=async e=>{
+ e.preventDefault()
+ const [file,when,consent]=form.querySelectorAll('input')
+ const body=new FormData()
+ body.append('file',file.files[0]);body.append('meta',JSON.stringify({observed_at:when.value?new Date(when.value).toISOString():null,consent:consent.checked}))
+ key ||= crypto.randomUUID()
+ btn.disabled=true;statusText.textContent='Uploading…'
+ try{
+ const r=await fetch('/ae/v1/drop/uploads',{method:'POST',body,credentials:'omit',headers:{Authorization:'Bearer '+token,'Idempotency-Key':key}})
+ if(!r.ok){statusText.textContent=({401:'Request a new link.',410:'This link has expired.',413:'File too large.',415:'Unsupported file.',429:'Try again later.'})[r.status]||'Check the file and its recording time.';return}
+ form.reset();form.hidden=true;statusText.textContent='Footage received. Thank you.'
+ }catch{statusText.textContent='Connection interrupted. Try again.'}finally{btn.disabled=false}
+}
+</script></body></html>
