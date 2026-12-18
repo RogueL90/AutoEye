@@ -4,67 +4,65 @@ import { useAutoEye } from '../store.js';
 import * as map from '../map.js';
 
 const store = useAutoEye();
-const pairingLabel = computed(() => {
-  const s = store.pairingStatus?.state;
-  if (s === 'verified') return 'ASI:One paired';
-  if (s === 'pending' || s === 'claimed') return 'ASI:One pairing in progress';
-  return 'ASI:One not paired';
-});
+const paired = computed(() => store.pairingStatus?.state === 'verified');
 const agents = computed(() => Object.entries(store.diagnostics?.agents || {}));
+const online = computed(() => agents.value.filter(([, a]) => a.state === 'online').length);
+
+const cards = [
+  { page: 'cameras', title: 'Live cameras', text: 'See public traffic cameras around you and their latest picture.' },
+  { page: 'compare', title: 'Compare parking', text: 'Pick the lot where cameras can see your car.' },
+  { page: 'parking', title: 'Parking Guard', text: 'Watch your parked car and get alerted in ASI:One.' },
+  { page: 'recovery', title: 'Vehicle Recovery', text: 'Car stolen? Search nearby cameras for it.' },
+];
 
 onMounted(() => {
   store.refreshStatus();
-  map.overview({ lat: 37.7896, lon: -122.397 });
+  map.overview({ lat: 37.7895, lon: -122.397 }, 2600);
 });
 </script>
 
 <template>
   <section>
-    <h2>What do you need?</h2>
-    <div class="ae-actions">
-      <button class="ae-btn primary ae-big" type="button" @click="store.go('parking')">
-        <strong>Parking Guard</strong>
-        <span>Watch a parked car and get alerted in ASI:One</span>
+    <p class="ae-muted">Keep your car where cameras can see it, and find it fast if it goes missing.</p>
+    <div class="ae-grid">
+      <button v-for="c in cards" :key="c.page" type="button" class="ae-tile" @click="store.go(c.page)">
+        <strong>{{ c.title }}</strong>
+        <span>{{ c.text }}</span>
       </button>
-      <button class="ae-btn primary ae-big recovery" type="button" @click="store.go('recovery')">
-        <strong>Vehicle Recovery</strong>
-        <span>Report a stolen car and search nearby cameras</span>
-      </button>
-    </div>
-    <div class="ae-row" style="margin-top: 10px">
-      <button class="ae-btn" type="button" @click="store.go('compare')">Compare parking</button>
-      <button class="ae-btn" type="button" @click="store.go('location')">Where is it?</button>
     </div>
 
     <div class="ae-card">
       <div class="ae-row">
-        <strong style="flex: 1">{{ pairingLabel }}</strong>
-        <button class="ae-btn" type="button" @click="store.go('pairing')">
-          {{ store.pairingStatus?.state === 'verified' ? 'Manage' : 'Pair' }}
-        </button>
+        <div style="flex: 1">
+          <strong>ASI:One alerts</strong>
+          <div class="ae-muted">{{ paired ? 'Paired: alerts go to your AutoEye chat.' : 'Not paired yet.' }}</div>
+        </div>
+        <button class="ae-btn" :class="{ primary: !paired }" type="button" @click="store.go('pairing')">{{ paired ? 'Manage' : 'Pair' }}</button>
       </div>
     </div>
 
     <details class="ae-card">
-      <summary>System status</summary>
+      <summary>Agents · {{ online }}/{{ agents.length }} online</summary>
       <ul class="ae-agents">
         <li v-for="[role, a] in agents" :key="role">
           <span :class="['dot', a.state]" aria-hidden="true"></span>{{ role }}
-          <span class="ae-muted">{{ a.state }}</span>
         </li>
       </ul>
-      <p class="ae-muted" v-if="store.diagnostics">Mode: {{ store.diagnostics.mode }}</p>
-      <button class="ae-btn" type="button" @click="store.signOut()">Sign out</button>
     </details>
   </section>
 </template>
 
 <style scoped>
-.ae-actions { display: grid; gap: 8px; }
-.ae-big { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px; }
-.ae-big span { font-weight: 400; font-size: 12px; opacity: 0.9; }
-.ae-big.recovery { background: #b45309; border-color: #b45309; }
-.ae-agents { list-style: none; padding: 0; margin: 8px 0; columns: 2; }
+.ae-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+.ae-tile {
+  all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+  padding: 12px; border-radius: 12px; background: #111a28; border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.ae-tile:hover { border-color: #3b82f6; }
+.ae-tile:focus-visible { outline: 2px solid #3b82f6; }
+.ae-tile strong { font-size: 14px; }
+.ae-tile span { font-size: 12px; color: #9aa7b8; }
+.ae-agents { list-style: none; padding: 0; margin: 8px 0 0; columns: 2; }
 .ae-agents li { display: flex; gap: 6px; align-items: center; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; }
 .dot.online { background: #22c55e; }

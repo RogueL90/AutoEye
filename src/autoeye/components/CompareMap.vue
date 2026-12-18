@@ -94,7 +94,6 @@ onBeforeUnmount(() => {
 
 <template>
   <section>
-    <h2>Compare parking</h2>
     <p v-if="fixture" class="ae-badge" style="display: inline-block">Demo data · not real reports</p>
     <div class="ae-row" style="margin: 8px 0">
       <select v-model="category" aria-label="Report type">

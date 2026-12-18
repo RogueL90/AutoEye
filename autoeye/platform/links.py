@@ -37,7 +37,7 @@ def issue_link(owner_id: str, binding_id: str | None, target: dict, tx=None) -> 
     else:
         with db.tx() as t:
             t.execute(sql, values)
-    return f"{origin}/?autoeye=open#t={raw}"
+    return f"{origin}/autoeye.html?autoeye=open#t={raw}"
 
 
 def resolve(owner_id: str, raw: str, request_key: str | None) -> dict:

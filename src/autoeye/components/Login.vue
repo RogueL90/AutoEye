@@ -24,7 +24,7 @@ async function submit() {
 
 <template>
   <form class="ae-login" @submit.prevent="submit">
-    <h2>Sign in</h2>
+    <h2>Sign in to AutoEye</h2>
     <p class="ae-muted">Enter the dashboard code printed by <code>scripts/ae.py init</code>.</p>
     <label for="ae-code" class="ae-muted">Sign-in code</label>
     <div class="ae-row">

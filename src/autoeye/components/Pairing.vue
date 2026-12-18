@@ -113,7 +113,6 @@ onBeforeUnmount(() => clearInterval(timer));
 
 <template>
   <section>
-    <h2>Pair ASI:One</h2>
     <p v-if="error" class="ae-alert" role="alert">{{ error }}</p>
 
     <template v-if="state === 'verified'">

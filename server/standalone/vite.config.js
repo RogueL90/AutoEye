@@ -73,6 +73,10 @@ export function withAutoEyeProxy(config, env = process.env) {
   const proxy = { '/ae/v1': { target, changeOrigin: false, ws: false } };
   config.server = { ...config.server, proxy: { ...config.server?.proxy, ...proxy } };
   config.preview = { ...config.preview, proxy: { ...config.preview?.proxy, ...proxy } };
+  // Build the standalone AutoEye page next to the upstream app.
+  const input = { main: fileURLToPath(new URL('../../index.html', import.meta.url)),
+    autoeye: fileURLToPath(new URL('../../autoeye.html', import.meta.url)) };
+  config.build = { ...config.build, rollupOptions: { ...config.build?.rollupOptions, input } };
   return config;
 }
 

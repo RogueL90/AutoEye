@@ -111,7 +111,6 @@ onBeforeUnmount(() => {
 
 <template>
   <section>
-    <h2>Where is it?</h2>
     <p v-if="observed?.demo" class="ae-badge" style="display: inline-block">Demo observation</p>
     <div class="ae-card" v-if="observed">
       <div><span class="pin red"></span><strong>Observed here</strong> · {{ observed.label }}</div>

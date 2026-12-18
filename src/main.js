@@ -18,18 +18,14 @@ const application = startPageLocale(document).then(() =>
   }),
 );
 
-// AutoEye: start the overlay shell when requested (?autoeye=… or an ASI:One #t= link).
-// The token is read and stripped from the URL before the application starts.
-const autoEyeLink = location.hash.match(/(?:^#|&)t=([A-Za-z0-9_-]{16,200})/)?.[1] ?? null;
-if (autoEyeLink) history.replaceState(history.state, '', location.pathname + location.search);
-const autoEyeRequested = autoEyeLink !== null || new URLSearchParams(location.search).has('autoeye');
-if (autoEyeRequested)
-  import('./autoeye/mount.js')
-    .then((m) => m.mountAutoEye(autoEyeLink))
-    .catch((error) => console.error('AutoEye failed to start:', error));
+// AutoEye has its own page. Old ?autoeye / ASI:One #t= links are forwarded to it
+// (token kept in the fragment, never sent to a server) before this app starts.
+const autoEyeRedirect = /(?:^#|&)t=[A-Za-z0-9_-]{16,200}/.test(location.hash) ||
+  new URLSearchParams(location.search).has('autoeye');
+if (autoEyeRedirect) location.replace('/autoeye.html' + location.search + location.hash);
 
 application
-  .then((app) => app.start())
+  .then((app) => (autoEyeRedirect ? null : app.start()))
   .catch((error) => {
     console.error("God's Eye View initialization failed:", error);
     const loaderStatus = document.querySelector(
