@@ -1,0 +1,16 @@
+{
+  "role": "privacy",
+  "owner": "C",
+  "address": null,
+  "handle": null,
+  "profile_url": null,
+  "listing_url": null,
+  "example": "Mask the demo frame.",
+  "observed_result": "Synthetic frame. Two solid masks verified over the person and plate. Original unchanged.",
+  "checked_at_utc": "2026-12-18T21:38:27.836Z",
+  "tested_commit": "15fc4a9d60bddfbe3af3d10e43dd8973860d3bac",
+  "status": "local_only",
+  "sdk": "uagents 0.24.2",
+  "transport": "Local SDK dispatcher",
+  "publication": "Pending. No registration, listing or ASI:One verification."
+}

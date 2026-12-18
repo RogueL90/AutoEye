@@ -1,0 +1,16 @@
+{
+  "role": "vision",
+  "owner": "C",
+  "address": null,
+  "handle": null,
+  "profile_url": null,
+  "listing_url": null,
+  "example": "Compare the demo SUV with the bare-roof lookalike.",
+  "observed_result": "Synthetic SUV comparison. 40/60 known points (67% similarity). Color, body and make match. Bare roof conflicts with the rack. Plate and sticker unknown. Human review required.",
+  "checked_at_utc": "2026-12-18T21:38:27.825Z",
+  "tested_commit": "15fc4a9d60bddfbe3af3d10e43dd8973860d3bac",
+  "status": "local_only",
+  "sdk": "uagents 0.24.2",
+  "transport": "Local SDK dispatcher",
+  "publication": "Pending. No registration, listing or ASI:One verification."
+}
