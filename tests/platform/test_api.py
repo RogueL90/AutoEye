@@ -181,3 +181,11 @@ def test_events_since_owner_scoped(env, origin):
     assert [e["seq"] for e in got] == [a] and got[0]["data"] == {"state": "x"}
     frame = events.frame(got[0])
     assert frame.startswith(f"id: {a}\ndata: {{") and frame.endswith("\n\n")
+
+
+def test_parking_compare_fixture(signed_in):
+    r = signed_in.get("/ae/v1/parking/compare")
+    assert r.status_code == 200
+    names = [i["lot"]["id"] for i in r.json()["items"]]
+    assert names == ["lot-west", "lot-east"]
+    assert r.json()["items"][0]["history"]["source"] == "fixture"
