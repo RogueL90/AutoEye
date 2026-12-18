@@ -218,11 +218,13 @@ def compare(
     lat: float | None = Query(default=None, ge=-90, le=90),
     lon: float | None = Query(default=None, ge=-180, le=180),
     radius_m: int = Query(default=1000, ge=50, le=5000),
-    days: Literal[30, 90] = 90,
+    days: int = Query(default=90),
     category: Literal["theft", "from_vehicle", "both"] = "both",
     sort: Literal["recommended", "coverage", "reports", "distance"] = "recommended",
 ):
     # Integration fixture (labeled source=fixture) until the real comparison lands.
+    if days not in (30, 90):
+        raise problem(422, "invalid_days", "Choose 30 or 90 days")
     from . import service
 
     query = {"lat": lat, "lon": lon, "radius_m": radius_m, "days": days, "category": category, "sort": sort}
