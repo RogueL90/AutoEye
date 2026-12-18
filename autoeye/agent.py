@@ -211,14 +211,16 @@ class DelayedTest:
     """
 
     def __init__(self):
-        self.pending: list[tuple[float, str, int, str]] = []
+        # (due, sender, delay, test_id, origin ctx). Sending through the original
+        # message's context keeps its session id, which ASI:One uses to route replies.
+        self.pending: list[tuple] = []
 
     @staticmethod
     def allowed(sender: str) -> bool:
         allow = {a.strip() for a in config.get("AE_ASI_TEST_SENDERS").split(",") if a.strip()}
         return sender in allow
 
-    def handle(self, sender: str, text: str) -> Reply | None:
+    def handle(self, sender: str, text: str, ctx: Context | None = None) -> Reply | None:
         m = _DELAY_CMD.match(text)
         if not m:
             return None
@@ -231,7 +233,7 @@ class DelayedTest:
         delay = max(1, min(int(m.group(1) or 60), 900))
         end = bool(m.group(2))
         test_id = uuid4().hex[:8]
-        self.pending.append((time.time() + delay, sender, delay, test_id))
+        self.pending.append((time.time() + delay, sender, delay, test_id, ctx))
         return Reply(
             f"Synthetic test `{test_id}` scheduled. I'll send one unprompted message in {delay} s "
             f"({'session ended now' if end else 'session left open'}). Nothing real is being monitored.",
@@ -242,15 +244,21 @@ class DelayedTest:
         now = time.time()
         due = [p for p in self.pending if p[0] <= now]
         self.pending = [p for p in self.pending if p[0] > now]
-        for _, sender, delay, test_id in due:
+        for _, sender, delay, test_id, origin in due:
             sent_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
             text = (
                 f"**AutoEye test alert `{test_id}` · synthetic**\n\n"
                 f"This message was sent {delay} s after your request with no new input from you "
                 f"(sent {sent_at} UTC). If your phone showed a notification, note the app state."
             )
-            await ctx.send(sender, chat_message(text, end_session=False))
-            ctx.logger.info("delay test %s sent after %ss", test_id, delay)
+            via = origin or ctx
+            status = await via.send(sender, chat_message(text, end_session=False))
+            session = getattr(via, "session", None)
+            ctx.logger.info(
+                "delay test %s sent after %ss session=%s status=%s detail=%s", test_id, delay,
+                str(session)[:8] if session else None, getattr(status, "status", status),
+                getattr(status, "detail", ""),
+            )
 
 
 # ── factory ────────────────────────────────────────────────────────────────
@@ -288,7 +296,7 @@ def create_agent(role: Role, responder: Responder | None = None, on_notice=None)
         base = responder
 
         async def responder(ctx, sender, text):  # noqa: F811 - wraps the public responder
-            return delayed.handle(sender, text) or await base(ctx, sender, text)
+            return delayed.handle(sender, text, ctx) or await base(ctx, sender, text)
 
         @agent.on_interval(period=1.0)
         async def _flush_delayed(ctx: Context):
