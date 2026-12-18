@@ -1,0 +1,62 @@
+{
+  "dataset": "sf-demo",
+  "synthetic": true,
+  "lots": [
+    {
+      "id": "lot-west", "name": "West lot", "total": 8,
+      "point": {"lat": 37.7890, "lon": -122.3980},
+      "spaces_m": {"W1": [-5, 3.38], "W2": [5, 3.38], "W3": [-5, 0], "W4": [-5, -3.38],
+                   "W5": [5, 0], "W6": [5, -3.38], "W7": [-5, -6.76], "W8": [5, -6.76]}
+    },
+    {
+      "id": "lot-east", "name": "East lot", "total": 5,
+      "point": {"lat": 37.7901, "lon": -122.3958},
+      "spaces_m": {"E1": [-5, 3.38], "E2": [-5, 0], "E3": [5, 3.38], "E4": [-5, -3.38], "E5": [5, 0]}
+    }
+  ],
+  "cameras": [
+    {
+      "id": "park-01", "name": "West · Main", "provider": "team", "kind": "replay",
+      "asset_ref": "west-session.mp4", "point": {"lat": 37.789, "lon": -122.398},
+      "capabilities": {"preview": true, "record": true, "search": false},
+      "freshness_s": 8, "estimated": false, "calibrated": true,
+      "views": [
+        {"space_id": "W1", "roi": [0.235,0.01,0.34,0.322], "visible": true},
+        {"space_id": "W2", "roi": [0.795,0.025,0.2,0.36], "visible": true, "record": false},
+        {"space_id": "W3", "roi": [0.24,0.31,0.34,0.39], "visible": true},
+        {"space_id": "W4", "roi": [0.235,0.67,0.34,0.32], "visible": true}
+      ]
+    },
+    {
+      "id": "park-02", "name": "West · Secondary", "provider": "team", "kind": "snapshot",
+      "asset_ref": "west-secondary.jpg", "point": {"lat": 37.78895, "lon": -122.39794},
+      "capabilities": {"preview": true, "record": false, "search": false},
+      "freshness_s": 60, "estimated": true, "calibrated": true,
+      "views": [
+        {"space_id": "W3", "roi": [0.24,0.31,0.34,0.39], "visible": true},
+        {"space_id": "W4", "roi": [0.235,0.67,0.34,0.32], "visible": true},
+        {"space_id": "W5", "roi": [0.235,0.01,0.34,0.322], "visible": true},
+        {"space_id": "W6", "roi": [0.795,0.025,0.2,0.36], "visible": true}
+      ]
+    },
+    {
+      "id": "east-01", "name": "East · Entrance", "provider": "team", "kind": "snapshot",
+      "asset_ref": "east.jpg", "point": {"lat": 37.7901, "lon": -122.3958},
+      "capabilities": {"preview": true, "record": false, "search": false},
+      "freshness_s": 60, "estimated": true, "calibrated": true,
+      "views": [{"space_id": "E2", "roi": [0.24,0.31,0.34,0.39], "visible": true}]
+    },
+    {
+      "id": "exit-01", "name": "North exit", "provider": "team", "kind": "snapshot",
+      "asset_ref": "exit-01.jpg", "point": {"lat": 37.7900, "lon": -122.3970},
+      "capabilities": {"preview": false, "record": false, "search": true},
+      "freshness_s": 60, "estimated": false, "calibrated": true, "offset_s": 45, "views": []
+    },
+    {
+      "id": "exit-02", "name": "Market exit", "provider": "team", "kind": "snapshot",
+      "asset_ref": "exit-02.jpg", "point": {"lat": 37.7920, "lon": -122.3960},
+      "capabilities": {"preview": false, "record": false, "search": true},
+      "freshness_s": 60, "estimated": false, "calibrated": true, "offset_s": 95, "views": []
+    }
+  ]
+}
