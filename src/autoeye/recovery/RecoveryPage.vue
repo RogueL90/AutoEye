@@ -27,12 +27,9 @@ const { refresh, error } = useRefresh(async (signal) => {
   const items = currentCase
     ? await list('/cases/' + currentCase.id + '/sightings?sort=score', signal)
     : []
-  const files =
-    currentCase && store.localWorkspace
-      ? await list('/cases/' + currentCase.id + '/sources', signal)
-      : []
+  const files = currentCase ? await list('/cases/' + currentCase.id + '/sources', signal) : []
   return () => {
-    if (store.localWorkspace && currentCase && !store.caseId) store.caseId = currentCase.id
+    if (currentCase && !store.caseId) store.caseId = currentCase.id
     sources.value = files
     cases.value = all
     current.value = currentCase
@@ -66,7 +63,14 @@ watch(
     observed.value = ''
   },
 )
+const offPick = store.onPick?.(({ layer, id, point }) => {
+  if (point) store.point = point
+  if (layer === 'sightings' && leads.value.some((s) => s.id === id)) {
+    store.go('review', { caseId: current.value.id, sightingId: id })
+  }
+})
 onBeforeUnmount(() => {
+  offPick?.()
   store.draw('area', collection([]))
   store.draw('sightings', collection([]))
 })
@@ -135,6 +139,10 @@ async function draftInput(event) {
       >
       <h2>Vehicle recovery</h2>
     </header>
+    <div class="ae-line" v-if="!store.localWorkspace">
+      <UiButton v-if="current" @click="store.go('create')">+ New case</UiButton>
+      <a href="/ae/v1/recovery/ui/" target="_blank" rel="noreferrer">Open camera workspace ↗</a>
+    </div>
     <p v-if="error" role="alert">{{ error }} <UiButton @click="refresh">Retry</UiButton></p>
     <div v-if="store.draftId" class="ae-block">
       <label
@@ -170,7 +178,7 @@ async function draftInput(event) {
         </option>
       </UiSelect>
     </label>
-    <div v-if="!current && !error && store.localWorkspace" class="ae-block">
+    <div v-if="!current && !error" class="ae-block">
       <strong>No cases yet</strong>
       <p
         >Create a case with a reference photo and the last reported location. Then add a photo or
@@ -178,9 +186,6 @@ async function draftInput(event) {
       >
       <UiButton class="ae-primary" @click="store.go('create')">Create your first case</UiButton>
     </div>
-    <p v-else-if="!current && !error">
-      Open a confirmed case from your paired AutoEye conversation in ASI:One.
-    </p>
     <template v-if="current">
       <div class="ae-block">
         <div class="ae-line">
@@ -232,11 +237,7 @@ async function draftInput(event) {
         >
       </UiButton>
       <div
-        v-if="
-          store.localWorkspace &&
-          current.state === 'searching' &&
-          Date.parse(current.search_until) <= Date.now()
-        "
+        v-if="current.state === 'searching' && Date.parse(current.search_until) <= Date.now()"
         class="ae-block"
       >
         <p>Upload window expired.</p>

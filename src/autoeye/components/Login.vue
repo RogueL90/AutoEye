@@ -1,4 +1,5 @@
 <script setup>
+import UiButton from '../../ui/kit/UiButton.vue';
 import { ref } from 'vue';
 import { useAutoEye } from '../store.js';
 
@@ -25,11 +26,11 @@ async function submit() {
 <template>
   <form class="ae-login" @submit.prevent="submit">
     <h2>Sign in</h2>
-    <p class="ae-muted">Enter the dashboard code printed by <code>scripts/ae.py init</code>.</p>
+    <p class="ae-muted">Use your configured login code or the private code in <code>.autoeye/recovery-login.txt</code>.</p>
     <label for="ae-code" class="ae-muted">Sign-in code</label>
     <div class="ae-row">
       <input id="ae-code" v-model="code" type="password" autocomplete="current-password" style="flex: 1" />
-      <button class="ae-btn primary" type="submit" :disabled="busy">{{ busy ? 'Signing in…' : 'Sign in' }}</button>
+      <UiButton class="ae-btn primary" type="submit" :disabled="busy">{{ busy ? 'Signing in…' : 'Sign in' }}</UiButton>
     </div>
     <p v-if="error" class="ae-alert" role="alert">{{ error }}</p>
   </form>

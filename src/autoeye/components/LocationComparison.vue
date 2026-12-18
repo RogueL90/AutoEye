@@ -1,10 +1,13 @@
 <script setup>
+import UiButton from '../../ui/kit/UiButton.vue';
+import UiCheckbox from '../../ui/kit/UiCheckbox.vue';
+import { t } from '../../i18n/index.js';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useAutoEye } from '../store.js';
 import { request } from '../client.js';
 import * as map from '../map.js';
 
-const DEMO_OBSERVED = { lat: 37.79, lon: -122.397, label: 'Exit camera 01', observed_at: null, demo: true };
+const DEMO_OBSERVED = { lat: 37.79, lon: -122.397, label: `${t('Camera')} 01`, observed_at: null, demo: true };
 
 const store = useAutoEye();
 const observed = ref(null);
@@ -24,14 +27,15 @@ const distanceLabel = computed(() => {
 
 async function findObserved() {
   const p = store.params || {};
-  if (p.point) return { ...p.point, label: p.label || 'Observed here' };
+  if (p.point) return { ...p.point, label: p.label || t('Observed') };
   if (p.sighting_id) {
     try {
       const s = await request(`sightings/${encodeURIComponent(p.sighting_id)}`);
-      if (s?.point) return { ...s.point, label: s.camera_name || 'Observed here', observed_at: s.observed_at };
+      if (s?.point) return { ...s.point, label: s.camera_name || t('Observed'), observed_at: s.observed_at };
     } catch {
-      /* recovery not merged yet: fall back to the demo point */
+      return null;
     }
+    return null;
   }
   if (p.lot_id && store.comparison) {
     const item = store.comparison.items?.find((i) => i.lot.id === p.lot_id);
@@ -43,9 +47,9 @@ async function findObserved() {
 function drawPoints() {
   const features = [];
   if (observed.value)
-    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [observed.value.lon, observed.value.lat] }, properties: { id: 'observed', label: `Observed here · ${observed.value.label}`, color: '#ef4444', size: 16 } });
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [observed.value.lon, observed.value.lat] }, properties: { id: 'observed', label: `${t('Observed')} · ${observed.value.label}`, color: '#ef4444', size: 16 } });
   if (you.value)
-    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [you.value.lon, you.value.lat] }, properties: { id: 'you', label: 'You', color: '#22c55e', size: 13 } });
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [you.value.lon, you.value.lat] }, properties: { id: 'you', label: t('You'), color: '#22c55e', size: 13 } });
   map.draw('sightings', { type: 'FeatureCollection', features });
 }
 
@@ -92,6 +96,10 @@ function skip() {
 
 onMounted(async () => {
   observed.value = await findObserved();
+  if (!observed.value) {
+    status.value = 'This sighting has no available location.';
+    return;
+  }
   drawPoints();
   offPick = store.onPick((e) => {
     if (!pinning.value || !e.point) return;
@@ -119,12 +127,12 @@ onBeforeUnmount(() => {
       <div v-if="you" style="margin-top: 6px"><span class="pin green"></span><strong>You</strong> · {{ distanceLabel }} away (straight line)</div>
     </div>
     <p v-if="status" class="ae-muted" aria-live="polite">{{ status }}</p>
-    <div class="ae-row">
-      <button class="ae-btn" type="button" @click="skip">Skip flight</button>
-      <button class="ae-btn" type="button" @click="fly">Replay flight</button>
-      <button class="ae-btn" type="button" @click="startPin">Pin my location</button>
+    <div v-if="observed" class="ae-row">
+      <UiButton class="ae-btn" type="button" @click="skip">Skip flight</UiButton>
+      <UiButton class="ae-btn" type="button" @click="fly">Replay flight</UiButton>
+      <UiButton class="ae-btn" type="button" @click="startPin">Pin my location</UiButton>
     </div>
-    <label class="ae-row" style="margin-top: 8px"><input v-model="reduced" type="checkbox" /> Reduce motion</label>
+    <UiCheckbox class="ae-row" style="margin-top: 8px" v-model="reduced">Reduce motion</UiCheckbox>
     <p class="ae-muted">Distance is a straight line, not a driving route. Do not approach a stolen vehicle; contact the police.</p>
   </section>
 </template>

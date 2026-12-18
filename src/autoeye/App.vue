@@ -1,7 +1,8 @@
 <script setup>
+import UiButton from '../ui/kit/UiButton.vue';
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useAutoEye } from './store.js';
-import { request } from './client.js';
+import { request, contentUrl } from './client.js';
 import * as map from './map.js';
 import Login from './components/Login.vue';
 import Home from './components/Home.vue';
@@ -18,6 +19,7 @@ const pages = {
   location: defineAsyncComponent(() => import('./components/LocationComparison.vue')),
   parking: defineAsyncComponent(() => import('./parking/ParkingPage.vue')),
   replay: defineAsyncComponent(() => import('./parking/Replay.vue')),
+  create: defineAsyncComponent(() => import('./recovery/NewCase.vue')),
   recovery: defineAsyncComponent(() => import('./recovery/RecoveryPage.vue')),
   review: defineAsyncComponent(() => import('./recovery/Review.vue')),
   export: defineAsyncComponent(() => import('./recovery/Export.vue')),
@@ -28,17 +30,21 @@ const modeLabel = computed(() => (store.mode === 'live' ? 'Live' : 'Replay · pr
 async function openLink() {
   if (!pending.value || !store.session) return;
   const token = pending.value;
+  pending.value = null;
   try {
-    const target = await request('open/resolve', { method: 'POST', body: { token }, key: `open-${token.slice(0, 12)}` });
-    pending.value = null;
+    const target = await request('open/resolve', { method: 'POST', body: { token }, key: crypto.randomUUID() });
     store.openTarget = target;
     if (target.view === 'compare') store.go('compare', { snapshot_id: target.snapshot_id });
+    else if (target.view === 'photo' && target.media_id) store.go('home', { photo: target.media_id });
+    else if (target.case_id) {
+      const page = target.view === 'export' ? 'export' : target.sighting_id ? 'review' : 'recovery';
+      store.go(page, { caseId: target.case_id, sightingId: target.sighting_id || null });
+    }
     else if (target.view === 'observation' || target.view === 'pin') store.go('location', target);
     else if (target.view === 'replay') store.go('replay', target);
-    else if (target.view === 'export') store.go('export', target);
+    else if (target.view === 'export') store.go('recovery');
     else store.go('home');
   } catch (err) {
-    pending.value = null;
     linkError.value = err.status === 410 ? `${err.message}` : 'That link is not available for this account.';
   }
 }
@@ -55,7 +61,9 @@ function onKey(e) {
 onMounted(async () => {
   await store.restore();
   const requested = new URLSearchParams(location.search).get('autoeye');
-  if (store.session && requested && pages[requested] && !pending.value) store.go(requested);
+  if (store.session && requested && pages[requested] && !props.linkToken) {
+    store.go(['export', 'review'].includes(requested) ? 'recovery' : requested);
+  }
   openLink();
   window.addEventListener('keydown', onKey);
 });
@@ -65,9 +73,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 <template>
   <aside class="ae-panel" :class="{ collapsed }" aria-label="AutoEye">
     <header class="ae-head">
-      <button class="ae-grab" type="button" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
+      <UiButton class="ae-grab" type="button" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
         <span class="ae-logo" aria-hidden="true">◉</span> AutoEye
-      </button>
+      </UiButton>
       <span class="ae-badge" :class="store.mode">{{ modeLabel }}</span>
       <span v-if="store.session" class="ae-conn" :class="store.connection" :title="`Events: ${store.connection}`">
         {{ store.connection === 'live' ? 'Connected' : store.connection === 'disconnected' ? 'Disconnected' : 'Connecting' }}
@@ -79,9 +87,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       <Login v-if="!store.session" />
       <template v-else>
         <nav v-if="store.page !== 'home'" class="ae-back">
-          <button type="button" class="ae-link" @click="store.go('home')">← Home</button>
+          <UiButton type="button" class="ae-link" @click="store.go('home')">← Home</UiButton>
         </nav>
-        <Home v-if="store.page === 'home'" />
+        <section v-if="store.params.photo" class="ae-recovery">
+          <UiButton @click="store.go('home')">← Home</UiButton>
+          <img :src="contentUrl(store.params.photo)" alt="Masked alert preview" />
+        </section>
+        <Home v-else-if="store.page === 'home'" />
         <component :is="current" v-else-if="current" />
       </template>
     </div>
@@ -106,7 +118,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
   z-index: 2147483000;
   top: 12px;
   left: 12px;
-  width: 360px;
+  width: min(420px, calc(100vw - 24px));
   max-height: calc(100vh - 24px);
   display: flex;
   flex-direction: column;

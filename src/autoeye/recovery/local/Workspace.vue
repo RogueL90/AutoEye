@@ -6,7 +6,7 @@ import { useAutoEye, connect } from './store.js'
 import RecoveryPage from '../RecoveryPage.vue'
 import Review from '../Review.vue'
 import Export from '../Export.vue'
-import NewCase from './NewCase.vue'
+import NewCase from '../NewCase.vue'
 import CameraMap from './CameraMap.vue'
 
 const store = useAutoEye()

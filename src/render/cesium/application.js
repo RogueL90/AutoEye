@@ -8,3 +8,5 @@
  * adapter (`src/render/noCesiumOutsideRender.test.mjs`).
  */
 export { cesiumRenderer } from './appRenderer.js';
+
+export const loadAutoEyeOverlay = () => import('./autoeye.js');

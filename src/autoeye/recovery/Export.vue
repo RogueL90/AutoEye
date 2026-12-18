@@ -105,10 +105,7 @@ function resetSelection() {
           Open packet · {{ item.state }} · {{ when(item.created_at) }}
         </UiButton>
       </section>
-      <p v-if="!leads.length"
-        >Accept a sighting {{ store.localWorkspace ? 'in the review screen' : 'in ASI:One' }} before
-        preparing a packet.</p
-      >
+      <p v-if="!leads.length">Accept a sighting in the review screen before preparing a packet.</p>
       <form v-else @submit.prevent="submit(false)">
         <UiCheckbox
           v-for="item in leads"

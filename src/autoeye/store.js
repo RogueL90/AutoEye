@@ -6,7 +6,7 @@ import { defineStore } from 'pinia';
 import * as map from './map.js';
 import { request, setCsrf, subscribe } from './client.js';
 
-const PAGES = ['home', 'parking', 'replay', 'recovery', 'review', 'export', 'compare', 'location', 'pairing'];
+const PAGES = ['home', 'parking', 'replay', 'recovery', 'create', 'review', 'export', 'compare', 'location', 'pairing'];
 const eventListeners = new Map();
 
 export const useAutoEye = defineStore('autoeye', {

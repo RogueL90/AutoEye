@@ -124,12 +124,9 @@ function locate() {
         <p v-for="key in ['matched', 'conflicts', 'unknown']" :key="key">
           <b>{{ key }}</b> · {{ item[key].join(', ') || 'None' }}
         </p>
-        <small
-          >{{ store.localWorkspace ? '' : 'Review in ASI:One.' }} Similarity compares visible
-          details only. It cannot establish identity.</small
-        >
+        <small>Similarity compares visible details only. It cannot establish identity.</small>
       </div>
-      <div class="ae-line" v-if="store.localWorkspace">
+      <div class="ae-line">
         <UiButton :disabled="busy || item.state === 'accepted'" @click="decide('accepted')"
           >Accept sighting</UiButton
         >

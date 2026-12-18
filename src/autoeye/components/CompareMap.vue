@@ -1,4 +1,8 @@
 <script setup>
+import UiButton from '../../ui/kit/UiButton.vue';
+import UiSelect from '../../ui/kit/UiSelect.js';
+import UiCheckbox from '../../ui/kit/UiCheckbox.vue';
+import { t } from '../../i18n/index.js';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useAutoEye } from '../store.js';
 import { request } from '../client.js';
@@ -40,7 +44,7 @@ function render() {
     geometry: { type: 'Point', coordinates: [item.lot.point.lon, item.lot.point.lat] },
     properties: {
       id: item.lot.id,
-      label: `${idx === 0 ? '★ ' : ''}${item.lot.name} · ${item.lot.coverage_pct}% seen`,
+      label: `${idx === 0 ? '★ ' : ''}${item.lot.name} · ${item.lot.coverage_pct}% ${t('Visible')}`,
       color: idx === 0 ? '#22c55e' : '#f59e0b',
       size: selected.value === item.lot.id ? 18 : 13,
       radius_m: showHistory.value ? item.history?.radius_m : 0,
@@ -97,16 +101,16 @@ onBeforeUnmount(() => {
     <h2>Compare parking</h2>
     <p v-if="fixture" class="ae-badge" style="display: inline-block">Demo data · not real reports</p>
     <div class="ae-row" style="margin: 8px 0">
-      <select v-model="category" aria-label="Report type">
+      <UiSelect v-model="category" aria-label="Report type">
         <option value="both">All car crime</option>
         <option value="theft">Vehicle theft</option>
         <option value="from_vehicle">Theft from vehicle</option>
-      </select>
-      <select v-model.number="days" aria-label="Period">
+      </UiSelect>
+      <UiSelect v-model.number="days" aria-label="Period">
         <option :value="90">90 days</option>
         <option :value="30">30 days</option>
-      </select>
-      <label class="ae-row"><input v-model="showHistory" type="checkbox" /> Report radius</label>
+      </UiSelect>
+      <UiCheckbox class="ae-row" v-model="showHistory">Report radius</UiCheckbox>
     </div>
     <p v-if="loading" class="ae-muted">Comparing…</p>
     <p v-if="error" class="ae-alert" role="alert">{{ error }}</p>
@@ -142,7 +146,7 @@ onBeforeUnmount(() => {
       <span>Shaded circle = report radius</span>
     </div>
     <p v-if="best" class="ae-muted">Report counts are context, not a prediction. Camera coverage is from the AutoEye camera map.</p>
-    <button v-if="best" class="ae-btn primary" type="button" @click="store.go('parking', { lot_id: selected })">Watch my car here</button>
+    <UiButton v-if="best" class="ae-btn primary" type="button" @click="store.go('parking', { lot_id: selected })">Watch my car here</UiButton>
   </section>
 </template>
 

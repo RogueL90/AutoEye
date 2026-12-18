@@ -29,7 +29,7 @@ Use **New case** to supply an authorized reference, time and point. Add private 
 
 ## Shared launch and verification
 
-For the shared app, start `python scripts/ae.py up --mode live --no-agents` and run `npm run dev` in a second terminal. Open http://localhost:4173/?autoeye=1. The ordinary map remains at the root. Without agent processes, AutoEye runs the recovery workers in the API, skips camera dispatch and keeps notifications in the owner workspace. It never enqueues these alerts for external delivery. Use the configured login code or the same private file as above.
+For the shared app, start `python scripts/ae.py up --mode live --no-agents` and run `npm run dev` in a second terminal. Open http://localhost:4173/?autoeye=1 and choose **Vehicle Recovery**. The ordinary map remains at the root. **Open camera workspace** opens the same owner data in a dedicated view with the District 4 camera catalog. Without agent processes, AutoEye runs the recovery workers in the API, skips camera dispatch and keeps notifications in the owner workspace. It never enqueues these alerts for external delivery. Use the configured login code or the same private file as above.
 
 For a repeatable check, use only the synthetic images in `fixtures/recovery`.
 
@@ -44,7 +44,7 @@ The paired gateway supports confirmed Guard drafts, owner-scoped sighting review
 
 The shared launcher loads the sf-demo reference vehicle from [the synthetic fixtures](../../fixtures/recovery/README.md). The API mounts recovery under /ae/v1. Notification uses service.validate_draft, create_case, case_summary, update_case and review_sighting. Geo and Camera use ingest.case_snapshot, attach_area and register_source. The caller of register_source queues vision.scan only on creation. Preserve the command key across retries and update versions after each mutation.
 
-The signed-in test exercises real session cookies, CSRF, reference normalization, case creation, a Geo area, a guest upload, recovery workers, revoked invites, cross-owner checks, masked export and download revocation. It uses a local transport for work notices. The browser components use the shared client and store contract. The standalone compile check supplies only the missing shell imports. The Guard test uses a fixture until the team parking implementation is integrated.
+The signed-in test exercises real session cookies, CSRF, reference normalization, case creation, a Geo area, a guest upload, recovery workers, revoked invites, cross-owner checks, masked export and download revocation. It uses a local transport for work notices. The browser components use the shared client and store contract. The compile check builds the case, review and export screens against the team store and API client. The Guard test uses a fixture until the team parking implementation is integrated.
 
 Use a separate HTTPS AE_DROP_ORIGIN and a private AE_SESSION_SECRET of at least 32 characters. The upload token lives in the URL fragment. Only the upload page and upload POST are exposed on a dedicated drop host. Invites and guest uploads implement their own retry handling to avoid saving bearer links and to recheck revocation.
 

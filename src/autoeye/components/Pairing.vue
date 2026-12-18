@@ -1,4 +1,6 @@
 <script setup>
+import UiButton from '../../ui/kit/UiButton.vue';
+import UiCheckbox from '../../ui/kit/UiCheckbox.vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useAutoEye } from '../store.js';
 import { request } from '../client.js';
@@ -119,9 +121,9 @@ onBeforeUnmount(() => clearInterval(timer));
     <template v-if="state === 'verified'">
       <p>✅ Paired. Alerts arrive in your AutoEye Notification chat.</p>
       <div class="ae-row">
-        <button class="ae-btn" type="button" @click="test(5)">Send test alert</button>
-        <button class="ae-btn" type="button" @click="test(60)">Test in 60 s</button>
-        <button class="ae-btn" type="button" :disabled="busy" @click="revoke">Unpair</button>
+        <UiButton class="ae-btn" type="button" @click="test(5)">Send test alert</UiButton>
+        <UiButton class="ae-btn" type="button" @click="test(60)">Test in 60 s</UiButton>
+        <UiButton class="ae-btn" type="button" :disabled="busy" @click="revoke">Unpair</UiButton>
       </div>
       <p v-if="testSent" class="ae-muted">{{ testSent }}</p>
     </template>
@@ -131,11 +133,11 @@ onBeforeUnmount(() => clearInterval(timer));
       <div class="ae-row">
         <input v-model="typed" type="text" placeholder="ABC-123" maxlength="12" autocomplete="off" aria-label="Code from ASI:One" />
       </div>
-      <label class="ae-row"><input v-model="allowAlerts" type="checkbox" /> Send alerts to this chat</label>
-      <label class="ae-row"><input v-model="allowPhotos" type="checkbox" /> Include photo links</label>
+      <UiCheckbox class="ae-row" v-model="allowAlerts">Send alerts to this chat</UiCheckbox>
+      <UiCheckbox class="ae-row" v-model="allowPhotos">Include photo links</UiCheckbox>
       <div class="ae-row" style="margin-top: 8px">
-        <button class="ae-btn primary" type="button" :disabled="busy || typed.length < 4" @click="confirm">Confirm</button>
-        <button class="ae-btn" type="button" :disabled="busy" @click="revoke">Cancel</button>
+        <UiButton class="ae-btn primary" type="button" :disabled="busy || typed.length < 4" @click="confirm">Confirm</UiButton>
+        <UiButton class="ae-btn" type="button" :disabled="busy" @click="revoke">Cancel</UiButton>
       </div>
     </template>
 
@@ -144,18 +146,18 @@ onBeforeUnmount(() => clearInterval(timer));
         <li>Open ASI:One and start a chat with <strong>AutoEye Notification</strong> (<code>@autoeye-notification</code>).</li>
         <li>
           Send this message:
-          <div class="ae-row"><code class="ae-cmd">{{ command }}</code><button class="ae-btn" type="button" @click="copy">{{ copied ? 'Copied' : 'Copy' }}</button></div>
+          <div class="ae-row"><code class="ae-cmd">{{ command }}</code><UiButton class="ae-btn" type="button" @click="copy">{{ copied ? 'Copied' : 'Copy' }}</UiButton></div>
         </li>
         <li>Come back here. This page updates when AutoEye replies.</li>
       </ol>
       <p class="ae-muted">Waiting for ASI:One… (expires {{ new Date(challenge.expires_at).toLocaleTimeString() }})</p>
-      <button class="ae-btn" type="button" :disabled="busy" @click="revoke">Cancel</button>
+      <UiButton class="ae-btn" type="button" :disabled="busy" @click="revoke">Cancel</UiButton>
     </template>
 
     <template v-else>
       <p class="ae-muted" v-if="state === 'pending'">A pairing was started on another page. Start a new one to see the code again.</p>
       <p>Pair your ASI:One account so AutoEye can message you about your car.</p>
-      <button class="ae-btn primary" type="button" :disabled="busy" @click="start">Start pairing</button>
+      <UiButton class="ae-btn primary" type="button" :disabled="busy" @click="start">Start pairing</UiButton>
     </template>
   </section>
 </template>

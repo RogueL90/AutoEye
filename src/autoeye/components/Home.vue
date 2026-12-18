@@ -1,4 +1,5 @@
 <script setup>
+import UiButton from '../../ui/kit/UiButton.vue';
 import { computed, onMounted } from 'vue';
 import { useAutoEye } from '../store.js';
 import * as map from '../map.js';
@@ -22,26 +23,26 @@ onMounted(() => {
   <section>
     <h2>What do you need?</h2>
     <div class="ae-actions">
-      <button class="ae-btn primary ae-big" type="button" @click="store.go('parking')">
+      <UiButton class="ae-btn primary ae-big" type="button" @click="store.go('parking')">
         <strong>Parking Guard</strong>
         <span>Watch a parked car and get alerted in ASI:One</span>
-      </button>
-      <button class="ae-btn primary ae-big recovery" type="button" @click="store.go('recovery')">
+      </UiButton>
+      <UiButton class="ae-btn primary ae-big recovery" type="button" @click="store.go('recovery')">
         <strong>Vehicle Recovery</strong>
         <span>Report a stolen car and search nearby cameras</span>
-      </button>
+      </UiButton>
     </div>
     <div class="ae-row" style="margin-top: 10px">
-      <button class="ae-btn" type="button" @click="store.go('compare')">Compare parking</button>
-      <button class="ae-btn" type="button" @click="store.go('location')">Where is it?</button>
+      <UiButton class="ae-btn" type="button" @click="store.go('compare')">Compare parking</UiButton>
+      <UiButton class="ae-btn" type="button" @click="store.go('location')">Where is it?</UiButton>
     </div>
 
     <div class="ae-card">
       <div class="ae-row">
         <strong style="flex: 1">{{ pairingLabel }}</strong>
-        <button class="ae-btn" type="button" @click="store.go('pairing')">
+        <UiButton class="ae-btn" type="button" @click="store.go('pairing')">
           {{ store.pairingStatus?.state === 'verified' ? 'Manage' : 'Pair' }}
-        </button>
+        </UiButton>
       </div>
     </div>
 
@@ -54,7 +55,7 @@ onMounted(() => {
         </li>
       </ul>
       <p class="ae-muted" v-if="store.diagnostics">Mode: {{ store.diagnostics.mode }}</p>
-      <button class="ae-btn" type="button" @click="store.signOut()">Sign out</button>
+      <UiButton class="ae-btn" type="button" @click="store.signOut()">Sign out</UiButton>
     </details>
   </section>
 </template>

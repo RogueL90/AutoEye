@@ -1,9 +1,9 @@
 <script setup>
-import UiButton from '../../../ui/kit/UiButton.vue'
-import UiCheckbox from '../../../ui/kit/UiCheckbox.vue'
-import { ref, watch } from 'vue'
-import { useAutoEye } from './store.js'
-import { save } from '../helpers.js'
+import UiButton from '../../ui/kit/UiButton.vue'
+import UiCheckbox from '../../ui/kit/UiCheckbox.vue'
+import { ref, watch, onBeforeUnmount } from 'vue'
+import { useAutoEye } from '../store.js'
+import { save } from './helpers.js'
 
 const store = useAutoEye()
 const file = ref(),
@@ -15,6 +15,10 @@ const file = ref(),
   consent = ref(false),
   error = ref(''),
   busy = ref(false)
+const offPick = store.onPick?.(({ point }) => {
+  if (point) store.point = point
+})
+onBeforeUnmount(() => offPick?.())
 watch(
   () => store.point,
   (point) => {
@@ -53,6 +57,7 @@ async function submit() {
 </script>
 <template>
   <form class="ae-recovery" @submit.prevent="submit">
+    <UiButton v-if="!store.localWorkspace" @click="store.go('recovery')">← Recovery</UiButton>
     <header><span>Private case</span><h2>Report a vehicle</h2></header>
     <p
       >Select a clear reference photo with the vehicle centered. Use the location and time you last

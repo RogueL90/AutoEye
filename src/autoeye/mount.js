@@ -24,7 +24,7 @@ function waitForViewer(timeoutMs = 60000) {
   return new Promise((resolve) => {
     const tick = () => {
       const viewer = globalThis.__godsEyeView?.viewer;
-      if (viewer?.scene) return resolve(viewer);
+      if (viewer) return resolve(viewer);
       if (performance.now() - started > timeoutMs) return resolve(null);
       setTimeout(tick, 250);
     };
@@ -34,6 +34,7 @@ function waitForViewer(timeoutMs = 60000) {
 
 export async function mountAutoEye(token = null) {
   const linkToken = token ?? takeLinkToken();
+  await map.initialize();
   const host = document.createElement('div');
   host.id = 'autoeye-root';
   document.body.appendChild(host);

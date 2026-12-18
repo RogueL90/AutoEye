@@ -45,6 +45,11 @@ import {
 
 let defaultLoad = null;
 
+export async function loadAutoEyeMap() {
+  const { loadAutoEyeOverlay } = await import('../render/cesium/application.js');
+  return loadAutoEyeOverlay();
+}
+
 /**
  * The application's composition root picks the renderer: the one given, else
  * the default (Cesium), loaded only then, so a page on the stub never
