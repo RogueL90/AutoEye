@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -101,7 +102,20 @@ async def test_recovery_draft_needs_confirmation(signed_in):
     r = await chat.respond(FakeCtx(), SENDER, "No. It's my silver SUV with a black roof rack. Start recovery.")
     assert "Recovery recap (not started yet)" in r.text and "roof rack" in r.text and "confirm" in r.text
     r2 = await chat.respond(FakeCtx(), SENDER, "confirm")
-    assert "Recovery case started" in r2.text
+    assert "reference photo" in r2.text
+    token = r2.text.split("#t=")[1].split(")")[0]
+    target = signed_in.post("/ae/v1/open/resolve", json={"token": token}, headers=key()).json()
+    assert target["view"] == "upload"
+    with db.read() as tx:
+        assert not tx.execute("SELECT id FROM cases WHERE incident_id='event-demo'").fetchone()
+    photo = Path("fixtures/recovery/rear.jpg").read_bytes()
+    media = signed_in.post("/ae/v1/media", files={"file": ("rear.jpg", photo, "image/jpeg")}, headers=key())
+    url = f"/ae/v1/drafts/{target['draft_id']}/input"
+    body = {"photo_id": media.json()["id"], "version": target["draft_version"]}
+    assert signed_in.post(url, json=body, headers=key()).status_code == 200
+    assert signed_in.post(url, json=body, headers=key()).status_code == 409
+    confirmed = await chat.respond(FakeCtx(), SENDER, "confirm")
+    assert "Recovery case started" in confirmed.text
     with db.read() as tx:
         draft = tx.execute("SELECT * FROM asi_drafts WHERE owner_id='owner-demo'").fetchone()
         assert draft["state"] == "confirmed"

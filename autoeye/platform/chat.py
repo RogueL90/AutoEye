@@ -281,6 +281,9 @@ def _confirm_recovery(binding, draft) -> str:
     if not fields.get("watch_id"):
         return _recap(fields)
     validated = recovery.validate_draft(owner, draft["id"], draft["version"])
+    if "photo_ids" in validated["missing"]:
+        link = _link(binding, {"view": "upload", "draft_id": draft["id"]})
+        return f"Add a reference photo you have permission to use, then reply **confirm**. {link}"
     if validated["missing"]:
         return "Please complete the missing recovery details in AutoEye before confirming."
     body = {"owner_ack": True, "draft_version": validated["version"]}

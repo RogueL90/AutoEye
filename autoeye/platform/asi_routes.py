@@ -66,7 +66,7 @@ def open_resolve(body: OpenResolve, request: Request, who: Owner = Depends(auth.
 
 @router.post("/drafts/{draft_id}/input")
 def draft_input(draft_id: str, body: DraftPointInput, who: Owner = Depends(auth.owner)):
-    """Dashboard pin for an open chat draft (owner-checked, versioned)."""
+    """Save an owner-checked pin or private photo on an open chat draft."""
     with db.tx() as tx:
         row = tx.execute("SELECT * FROM asi_drafts WHERE id=? AND owner_id=?", (draft_id, who.owner_id)).fetchone()
         if row is None:
@@ -76,7 +76,16 @@ def draft_input(draft_id: str, body: DraftPointInput, who: Owner = Depends(auth.
         if row["version"] != body.version:
             raise ApiError(409, "version_conflict", "Draft changed. Reload it.")
         fields = loads(row["fields_json"], {})
-        fields["point"] = body.point.model_dump()
+        if not body.point and not body.photo_id:
+            raise ApiError(422, "input_required", "Select a point or a reference photo.")
+        if body.point:
+            fields["point"] = body.point.model_dump()
+        if body.photo_id:
+            from ..recovery.common import media_row
+
+            if media_row(tx, who.owner_id, body.photo_id)["kind"] != "photo":
+                raise ApiError(422, "reference_required", "Select a vehicle photo.")
+            fields["photo_ids"] = [body.photo_id]
         tx.execute("UPDATE asi_drafts SET fields_json=?, updated_at=?, version=version+1 WHERE id=?",
                    (dumps(fields), iso(), draft_id))
         missing = [k for k in ("point", "observed_at") if k not in fields and not fields.get("watch_id")]

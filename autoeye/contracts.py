@@ -158,7 +158,8 @@ class OpenResolve(Strict):
 
 
 class DraftPointInput(Strict):
-    point: Point
+    point: Point | None = None
+    photo_id: str | None = Field(None, min_length=1, max_length=180)
     version: int = Field(ge=1)
 
 

@@ -123,8 +123,11 @@ async function upload() {
 async function draftInput(event) {
   const body = new FormData()
   body.append('file', event.target.files[0])
-  body.append('version', store.draftVersion)
-  const updated = await save('/drafts/' + store.draftId + '/input', body)
+  const photo = await save('/media', body)
+  const updated = await save('/drafts/' + store.draftId + '/input', {
+    version: store.draftVersion,
+    photo_id: photo.id,
+  })
   store.draftVersion = updated.version
   message.value = 'Photo saved. Confirm the updated draft in ASI:One.'
 }

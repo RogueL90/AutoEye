@@ -51,6 +51,15 @@ async function openLink() {
 
 watch(() => store.session, () => openLink());
 
+function onLinkChange() {
+  const token = location.hash.match(/(?:^#|&)t=([A-Za-z0-9_-]{16,200})/)?.[1];
+  if (!token) return;
+  history.replaceState(history.state, '', location.pathname + location.search);
+  pending.value = token;
+  linkError.value = null;
+  openLink();
+}
+
 function onKey(e) {
   if (e.key === 'Escape') {
     map.skipFlight();
@@ -66,8 +75,12 @@ onMounted(async () => {
   }
   openLink();
   window.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', onLinkChange);
 });
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey);
+  window.removeEventListener('hashchange', onLinkChange);
+});
 </script>
 
 <template>
