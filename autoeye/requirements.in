@@ -12,3 +12,4 @@ pyproj
 cryptography
 pytest
 pytest-asyncio
+Pillow>=10.4

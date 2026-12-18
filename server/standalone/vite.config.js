@@ -63,4 +63,17 @@ export function standaloneConfig(
   });
 }
 
-export default defineConfig(standaloneConfig);
+/**
+ * AutoEye: forward the owner API (/ae/v1) to the local FastAPI process. The
+ * Host and Origin headers pass through unchanged so the API's same-origin and
+ * CSRF checks see the browser's real origin; SSE responses are not buffered.
+ */
+export function withAutoEyeProxy(config, env = process.env) {
+  const target = `http://${env.AE_HOST || '127.0.0.1'}:${env.AE_PORT || '8100'}`;
+  const proxy = { '/ae/v1': { target, changeOrigin: false, ws: false } };
+  config.server = { ...config.server, proxy: { ...config.server?.proxy, ...proxy } };
+  config.preview = { ...config.preview, proxy: { ...config.preview?.proxy, ...proxy } };
+  return config;
+}
+
+export default defineConfig((options) => withAutoEyeProxy(standaloneConfig(options)));

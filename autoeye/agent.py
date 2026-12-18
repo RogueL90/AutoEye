@@ -40,6 +40,7 @@ from uagents_core.contrib.protocols.chat import (
 
 from . import config
 from .contracts import OWNER_BY_ROLE, Role, WorkNotice, edge_allowed
+from .core import worker
 
 log = logging.getLogger("autoeye.agent")
 
@@ -189,8 +190,10 @@ def build_internal_protocol(role: Role, on_notice=None) -> Protocol:
             return
         if on_notice is not None:
             await on_notice(ctx, msg)
+        elif worker.accept_notice(msg):
+            ctx.logger.info("delivered job=%s kind=%s trace=%s", msg.job_id, msg.kind, msg.trace_id)
         else:
-            ctx.logger.info("notice job=%s kind=%s trace=%s", msg.job_id, msg.kind, msg.trace_id)
+            ctx.logger.warning("notice for unknown or mismatched job=%s kind=%s", msg.job_id, msg.kind)
 
     return internal
 
@@ -296,8 +299,25 @@ def create_agent(role: Role, responder: Responder | None = None, on_notice=None)
 
     agent.include(build_chat_protocol(role, responder, on_ack), publish_manifest=True)
     agent.include(build_internal_protocol(role, on_notice))
+    _install_worker(agent, role)
     _install_heartbeat(agent, role, mode)
     return agent
+
+
+def _install_worker(agent: Agent, role: Role):
+    jobs_worker = worker.Worker(role)
+
+    @agent.on_interval(period=0.5)
+    async def _work(ctx: Context):
+        try:
+            await jobs_worker.tick(ctx)
+            await worker.dispatch_tick(role, ctx)
+        except Exception:
+            ctx.logger.exception("worker tick failed")
+
+    @agent.on_event("shutdown")
+    async def _drain(ctx: Context):
+        await jobs_worker.drain()
 
 
 # ── run lock and heartbeat ──────────────────────────────────────────────────
@@ -326,6 +346,10 @@ def _install_heartbeat(agent: Agent, role: Role, mode: str):
 
     @agent.on_interval(period=15.0)
     async def _heartbeat(ctx: Context):
+        try:
+            worker.record_heartbeat(role, agent.address, mode)
+        except Exception:
+            ctx.logger.exception("heartbeat write failed")
         beat.write_text(
             json.dumps(
                 {

@@ -101,6 +101,8 @@ packaging==26.4
     #   cosmpy
     #   pytest
     #   virtualenv
+pillow==13.0.0
+    # via -r autoeye/requirements.in
 platformdirs==4.16.0
     # via virtualenv
 pluggy==1.7.0
