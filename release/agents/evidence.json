@@ -6,11 +6,11 @@
   "profile_url": null,
   "listing_url": null,
   "example": "Build a timeline from the demo sightings.",
-  "observed_result": "Fictional timeline. Lot 22:34 UTC \u2192 Exit 22:36 UTC \u2192 Upload time unknown",
-  "checked_at_utc": "2026-12-18T21:38:27.849Z",
-  "tested_commit": "15fc4a9d60bddfbe3af3d10e43dd8973860d3bac",
+  "observed_result": "Fictional timeline. Lot 22:34 UTC → Exit 22:36 UTC → Upload time unknown",
+  "checked_at_utc": "2026-12-18T22:02:24.785Z",
+  "tested_commit": "2bdf0cdf6b0e47e3f44935a22729939bc5c31fbc",
   "status": "local_only",
-  "sdk": "uagents 0.24.2",
+  "sdk": "uagents 0.27.0",
   "transport": "Local SDK dispatcher",
   "publication": "Pending. No registration, listing or ASI:One verification."
 }

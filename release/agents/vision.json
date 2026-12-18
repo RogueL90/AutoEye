@@ -7,10 +7,10 @@
   "listing_url": null,
   "example": "Compare the demo SUV with the bare-roof lookalike.",
   "observed_result": "Synthetic SUV comparison. 40/60 known points (67% similarity). Color, body and make match. Bare roof conflicts with the rack. Plate and sticker unknown. Human review required.",
-  "checked_at_utc": "2026-12-18T21:38:27.825Z",
-  "tested_commit": "15fc4a9d60bddfbe3af3d10e43dd8973860d3bac",
+  "checked_at_utc": "2026-12-18T22:02:24.784Z",
+  "tested_commit": "2bdf0cdf6b0e47e3f44935a22729939bc5c31fbc",
   "status": "local_only",
-  "sdk": "uagents 0.24.2",
+  "sdk": "uagents 0.27.0",
   "transport": "Local SDK dispatcher",
   "publication": "Pending. No registration, listing or ASI:One verification."
 }
