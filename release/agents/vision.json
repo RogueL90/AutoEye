@@ -1,16 +1,29 @@
 {
   "role": "vision",
   "owner": "C",
-  "address": null,
-  "handle": null,
-  "profile_url": null,
+  "address": "agent1qw728ts3a5mdlav825w6r8tahyfnz6vztd4dv02kj00aljv6mz076eyqckk",
+  "handle": "autoeye-vision",
+  "profile_url": "https://agentverse.ai/agents/details/agent1qw728ts3a5mdlav825w6r8tahyfnz6vztd4dv02kj00aljv6mz076eyqckk/profile",
   "listing_url": null,
   "example": "Compare the demo SUV with the bare-roof lookalike.",
   "observed_result": "Synthetic SUV comparison. 40/60 known points (67% similarity). Color, body and make match. Bare roof conflicts with the rack. Plate and sticker unknown. Human review required.",
-  "checked_at_utc": "2026-12-18T22:02:24.784Z",
-  "tested_commit": "2bdf0cdf6b0e47e3f44935a22729939bc5c31fbc",
-  "status": "local_only",
+  "checked_at_utc": "2026-12-19T00:17:32Z",
+  "tested_commit": "69548c82132243ac84eec7de6385d70856d0a106",
+  "status": "registered",
   "sdk": "uagents 0.27.0",
-  "transport": "Local SDK dispatcher",
-  "publication": "Pending. No registration, listing or ASI:One verification."
+  "transport": "Agentverse mailbox",
+  "publication": "Active public mailbox. Verified by handle and address in Agentverse search. Received a signed acknowledgement and the expected synthetic reply before and after restart.",
+  "requested_handle": "autoeye-vision",
+  "checks": {
+    "local_chat_protocol": "pass",
+    "agentverse_mailbox": "pass",
+    "agentverse_search": "pass",
+    "mailbox_round_trip": "pass",
+    "restart_same_seed": "pass",
+    "asi_one_second_account": "pending",
+    "event_listing": "pending",
+    "agentverse_registration": "pass",
+    "asi_one_chat": "pending"
+  },
+  "registered_at_utc": "2026-12-19T00:14:45+00:00"
 }
