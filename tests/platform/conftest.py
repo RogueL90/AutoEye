@@ -13,6 +13,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("AE_ASI_ROUTE_KEY", "k" * 44)
     monkeypatch.setenv("AE_ORIGIN", ORIGIN)
     monkeypatch.setenv("AE_MODE", "replay")
+    monkeypatch.setenv("AE_CARWATCH_ENABLED", "false")
     monkeypatch.delenv("ORS_API_KEY", raising=False)
     from autoeye.core import db, seed
 

@@ -3,6 +3,8 @@
     python -m uvicorn autoeye.api:app --host 127.0.0.1 --port 8100 --workers 1
 """
 
+import asyncio
+from contextlib import asynccontextmanager
 import importlib
 import logging
 
@@ -34,15 +36,33 @@ def _domain_router(name: str) -> APIRouter | None:
     return getattr(module, "router", None)
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    """Run the car watch checker beside the API (off with AE_CARWATCH_ENABLED=false)."""
+    stop, task = asyncio.Event(), None
+    if config.get_bool("AE_CARWATCH_ENABLED", True):
+        from .platform import carwatch
+
+        task = asyncio.create_task(carwatch.run(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
+
+
 def create_app() -> FastAPI:
     config.load_env()
     app = FastAPI(title="AutoEye", version=__version__, openapi_url=f"{PREFIX}/openapi.json",
-                  docs_url=f"{PREFIX}/docs", redoc_url=None)
+                  docs_url=f"{PREFIX}/docs", redoc_url=None, lifespan=_lifespan)
     errors.install(app)
 
     from .platform.routes import router as platform_router
+    from .platform.carwatch_routes import router as carwatch_router
 
     app.include_router(platform_router, prefix=PREFIX)
+    app.include_router(carwatch_router, prefix=PREFIX)
     try:
         from .platform.asi_routes import router as asi_router
 

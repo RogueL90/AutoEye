@@ -26,7 +26,7 @@ TITLES = {
     "departure": "Possible departure", "movement": "Car movement", "interaction": "Possible interaction",
     "impact": "Possible impact", "glass_change": "Possible glass change", "obstruction": "Camera view blocked",
     "outage": "Camera outage", "restored": "Camera restored", "recording_failed": "Recording problem",
-    "sighting": "Possible sighting", "case_changed": "Case update", "test": "AutoEye test alert",
+    "sighting": "Possible sighting", "car_moved": "Your car may have moved", "case_changed": "Case update", "test": "AutoEye test alert",
 }
 
 
@@ -74,6 +74,11 @@ def render(tx, owner_id: str, intent: dict) -> str:
     if kind == "test":
         return (f"**{title} · synthetic**\n\nThis is a paired delivery test sent at {when}. "
                 "Nothing real is being monitored.")
+    if kind == "car_moved":
+        car = intent.get("label") or "the car you marked"
+        return (f"### {title}\nAt {when}, {car} no longer matches what camera **{intent.get('camera') or 'your camera'}** "
+                "saw when you started watching. It may have driven away, or something may be blocking the view.\n\n"
+                "Open **Parking Guard** in AutoEye to compare the two pictures. Reply **latest alerts** for more.")
     if kind in WATCH_KINDS:
         inc = incident_facts(tx, owner_id, intent.get("incident_id"))
         space = (inc or {}).get("space_id") or "your space"

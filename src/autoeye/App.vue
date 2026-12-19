@@ -96,7 +96,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
         </button>
       </nav>
       <div class="ae-foot" v-if="store.session">
-        <span class="ae-badge" :class="store.mode">{{ modeLabel }}</span>
         <span class="ae-conn" :class="store.connection">
           {{ store.connection === 'live' ? 'Connected' : store.connection === 'disconnected' ? 'Disconnected' : 'Connecting' }}
         </span>
