@@ -123,6 +123,10 @@ const sim = ref(null); // { watchId, clipUrl, title, alarmed }
 const alarm = ref(null); // { label, camera }
 const scenarioHere = computed(() => scenarios.value.find((s) => s.camera_id === camera.value?.id));
 const paired = computed(() => store.pairingStatus?.state === 'verified');
+const aiOn = computed(() => store.diagnostics?.providers?.openai === 'configured');
+const alarmReview = computed(() => (sim.value && watches.value.find((w) => w.id === sim.value.watchId)?.ai_review) || null);
+const FLAG_TEXT = { person_at_car: 'Person at car', door_open: 'Door open', window_broken: 'Window broken', car_gone: 'Car gone' };
+const aiFlags = (r) => Object.keys(FLAG_TEXT).filter((k) => r[k]).map((k) => FLAG_TEXT[k]);
 let audio = null;
 let siren = null;
 let simTimer = null;
@@ -447,6 +451,7 @@ onBeforeUnmount(() => {
       <h3>Your cars</h3>
       <div v-for="w in localWatches" :key="w.id" class="ae-card watch" :class="stateOf(w).cls">
         <div class="ae-row">
+          <img v-if="w.has_cutout" class="cutout" :src="`/ae/v1/car-watches/${w.id}/image?kind=cutout`" alt="" title="Background removed by Runware" />
           <strong style="flex: 1">{{ w.label || 'Car' }} <span class="ae-muted">· {{ w.camera_name }}, {{ placeOf(w) }}</span>
             <span v-if="w.sim" class="simtag">SIMULATION</span></strong>
           <span class="pill" :class="stateOf(w).cls">{{ stateOf(w).text }}</span>
@@ -455,6 +460,12 @@ onBeforeUnmount(() => {
           <figure><div class="crop" :style="cropStyle(w, 'reference')"></div><figcaption>When you started</figcaption></figure>
           <figure><div class="crop" :style="cropStyle(w, 'latest')"></div><figcaption>Latest picture</figcaption></figure>
         </div>
+        <div v-if="w.ai_review" class="ai">
+          <b>AI review</b> <span class="ae-muted">· {{ w.ai_review.model }}</span>
+          <p>{{ w.ai_review.summary }}</p>
+          <span v-for="f in aiFlags(w.ai_review)" :key="f" class="flag">{{ f }}</span>
+        </div>
+        <p v-else-if="w.state === 'moved' && aiOn" class="ae-muted small">AI is reviewing the pictures…</p>
         <p class="ae-muted small">
           Match {{ w.score == null ? '–' : Math.round(w.score * 100) + '%' }} · checked {{ ago(w.last_checked_at) }}
           <template v-if="w.moved_at"> · moved {{ ago(w.moved_at) }}</template>
@@ -529,6 +540,8 @@ onBeforeUnmount(() => {
         <div v-if="alarm" class="alarm" role="alert">
           <strong>🚨 Break-in detected{{ alarm.at ? ' ' + ago(alarm.at) : '' }}</strong>
           <span>Someone is at <b>{{ alarm.label }}</b> · {{ alarm.camera }}</span>
+          <span v-if="alarmReview" class="small ai-line">🤖 {{ alarmReview.summary }}</span>
+          <span v-else-if="aiOn" class="small">AI is reviewing the pictures…</span>
           <span class="small">{{ paired ? 'Alert sent to your ASI:One chat.' : 'Pair ASI:One to get this alert in chat.' }}</span>
           <div class="ae-row">
             <button class="ae-btn" type="button" @click="silence">{{ alarm.at ? 'Close' : 'Silence alarm' }}</button>
@@ -599,6 +612,11 @@ onBeforeUnmount(() => {
 .zoom-box video { position: absolute; max-width: none; max-height: none; border-radius: 0; }
 .zoom figcaption { font-size: 11px; color: #e8edf5; padding: 3px 8px; background: rgba(0, 0, 0, 0.7); }
 .simcard { border-color: rgba(239, 68, 68, 0.45); }
+.cutout { width: 54px; height: 34px; object-fit: contain; margin-right: 8px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
+.ai { margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: rgba(99, 102, 241, 0.12); border: 1px solid rgba(129, 140, 248, 0.35); font-size: 12.5px; }
+.ai p { margin: 4px 0; color: #e8edf5; }
+.flag { display: inline-block; font-size: 11px; font-weight: 600; margin: 2px 4px 0 0; padding: 1px 7px; border-radius: 999px; background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+.ai-line { max-width: 420px; font-style: italic; }
 .simcard p { margin: 4px 0 8px; }
 .simtag.big { font-size: 11px; padding: 2px 8px; }
 .ae-btn.danger { background: #b91c1c; border-color: #ef4444; color: #fff; }

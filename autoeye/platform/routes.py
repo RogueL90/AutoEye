@@ -69,7 +69,7 @@ def status(who: Owner = Depends(auth.owner)):
     providers = {
         "openrouteservice": "configured" if config.get("ORS_API_KEY") else "radius_fallback",
         "band": "enabled" if config.get_bool("AE_BAND_ENABLED") else "disabled",
-        "aisa": "configured" if config.get("AISA_API_KEY") else "off",
+        "openai": "configured" if (config.get("OPENAI_KEY") or config.get("OPENAI_API_KEY")) else "off",
         "runware": "configured" if config.get("RUNWARE_API_KEY") else "off",
         "datasf": config.get("AE_HISTORY_SOURCE", "fixture"),
     }

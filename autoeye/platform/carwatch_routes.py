@@ -62,10 +62,10 @@ def get_watch(watch_id: str, who: Owner = Depends(auth.owner)):
 
 
 @router.get("/car-watches/{watch_id}/image")
-def image(watch_id: str, kind: str = Query("latest", pattern="^(reference|latest)$"),
+def image(watch_id: str, kind: str = Query("latest", pattern="^(reference|latest|cutout)$"),
           who: Owner = Depends(auth.owner)):
     path = carwatch.image_path(who.owner_id, watch_id, kind)
-    return FileResponse(path, media_type="image/jpeg",
+    return FileResponse(path, media_type="image/png" if kind == "cutout" else "image/jpeg",
                         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 

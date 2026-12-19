@@ -27,11 +27,12 @@ TITLES = {
     "impact": "Possible impact", "glass_change": "Possible glass change", "obstruction": "Camera view blocked",
     "outage": "Camera outage", "restored": "Camera restored", "recording_failed": "Recording problem",
     "sighting": "Possible sighting", "car_moved": "Your car may have moved",
-    "car_break_in": "🚨 Possible break-in at your car", "case_changed": "Case update", "test": "AutoEye test alert",
+    "car_break_in": "🚨 Possible break-in at your car",
+    "car_ai_review": "🤖 AI review of your car alert", "case_changed": "Case update", "test": "AutoEye test alert",
 }
 
 
-CAR_KINDS = {"car_moved", "car_break_in"}
+CAR_KINDS = {"car_moved", "car_break_in", "car_ai_review"}
 
 
 def local_time(observed_at: str | None) -> str:
@@ -78,6 +79,17 @@ def render(tx, owner_id: str, intent: dict) -> str:
     if kind == "test":
         return (f"**{title} · synthetic**\n\nThis is a paired delivery test sent at {when}. "
                 "Nothing real is being monitored.")
+    if kind == "car_ai_review":
+        car = intent.get("label") or "your car"
+        sim = " *(simulation: AI-generated footage)*" if intent.get("simulated") else ""
+        words = {"person_at_car": "person at the car", "door_open": "door open", "window_broken": "window broken",
+                 "car_gone": "car gone"}
+        seen = ", ".join(words[f] for f in intent.get("flags") or [] if f in words)
+        return (f"### {title}{sim}\n{intent.get('model') or 'The vision model'} compared the picture of **{car}** "
+                f"from when you started watching with the latest one from **{intent.get('camera') or 'your camera'}**:"
+                f"\n\n> {intent.get('summary') or 'No clear change.'}\n\n"
+                + (f"Seen: **{seen}**. " if seen else "")
+                + "This is an automated reading of a low-resolution camera picture, not a determination.")
     if kind == "car_break_in":
         car = intent.get("label") or "the car you marked"
         sim = " *(simulation: AI-generated footage)*" if intent.get("simulated") else ""

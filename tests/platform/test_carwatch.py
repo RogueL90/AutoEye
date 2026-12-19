@@ -155,3 +155,39 @@ def test_simulated_break_in_alerts_and_never_polls_the_live_camera(signed_in, mo
 
     assert asyncio.run(carwatch.check_due()) == 0  # the sweeper skips simulated watches
     carsim.scenario.cache_clear()
+
+
+def test_ai_review_and_cutout_after_alarm(signed_in, monkeypatch):
+    import asyncio
+
+    from autoeye.recovery import providers
+
+    road = scene(car=False)
+    _frames(monkeypatch, [scene(), road, road])
+    w = signed_in.post("/ae/v1/car-watches", json=BODY, headers={"Idempotency-Key": "cw-ai"}).json()
+    for n in (1, 2):
+        signed_in.post(f"/ae/v1/car-watches/{w['id']}/check", headers={"Idempotency-Key": f"ai-{n}"})
+    asked = []
+
+    async def fake_openai(prompt, images, **kw):
+        asked.append(len(images))
+        return {"summary": "The car is no longer in its space.", "car_gone": True, "person_at_car": False,
+                "door_open": False, "window_broken": False, "confidence": 0.8}
+
+    async def fake_cutout(crop, **kw):
+        return b"\x89PNG\r\n\x1a\nfake"
+
+    monkeypatch.setattr(providers, "openai_json", fake_openai)
+    monkeypatch.setattr(providers, "cutout", fake_cutout)
+    assert asyncio.run(carwatch.ai_review("owner-demo", w["id"])) is None  # no OpenAI key: stays off
+    monkeypatch.setenv("OPENAI_KEY", "test")
+    monkeypatch.setenv("RUNWARE_API_KEY", "test")
+    review = asyncio.run(carwatch.ai_review("owner-demo", w["id"]))
+    assert asked == [2] and review["car_gone"] is True and review["summary"].startswith("The car")
+    assert asyncio.run(carwatch.make_cutout("owner-demo", w["id"])) is True
+    got = signed_in.get(f"/ae/v1/car-watches/{w['id']}").json()
+    assert got["ai_review"]["summary"] == review["summary"] and got["has_cutout"] is True
+    assert signed_in.get(f"/ae/v1/car-watches/{w['id']}/image?kind=cutout").headers["content-type"] == "image/png"
+    with db.read() as rd:
+        alert = rd.execute("SELECT message FROM alerts WHERE kind='car_ai_review' AND watch_id=?", (w["id"],)).fetchone()
+    assert "no longer in its space" in alert["message"] and "car gone" in alert["message"]

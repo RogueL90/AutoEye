@@ -112,6 +112,7 @@ async def start(owner_id: str, name: str) -> dict:
                     data={"id": watch_id, "state": "watching", "sim": name})
         row = tx.execute("SELECT * FROM car_watches WHERE id=?", (watch_id,)).fetchone()
     _running[watch_id] = time.monotonic()
+    carwatch._spawn(carwatch.make_cutout(owner_id, watch_id))
     task = asyncio.get_running_loop().create_task(_play(owner_id, watch_id, float(s["duration_s"])))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)

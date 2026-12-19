@@ -28,6 +28,18 @@ from ..core.errors import ApiError, not_found
 from ..core.util import dumps, iso, loads, uid
 
 log = logging.getLogger("autoeye.carwatch")
+_tasks: set[asyncio.Task] = set()
+
+
+def _spawn(coro) -> None:
+    """Run provider work (OpenAI, Runware) after the reply; never block a check on it."""
+    try:
+        task = asyncio.get_running_loop().create_task(coro)
+    except RuntimeError:
+        coro.close()
+        return
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
 
 PRESENT = 0.55  # match at or above: the car is there
 GONE = 0.40  # match below: the car is not where it was
@@ -142,6 +154,8 @@ def wire(row) -> dict:
         "moved_at": row["moved_at"], "created_at": row["created_at"], "version": row["version"],
         "sim": row["sim"] if "sim" in row.keys() else None,
         "alarm": row["alarm"] if "alarm" in row.keys() else None,
+        "ai_review": loads(row["ai_review"]) if "ai_review" in row.keys() and row["ai_review"] else None,
+        "has_cutout": (config.root() / "carwatch" / row["owner_id"] / row["id"] / "cutout.png").is_file(),
     }
 
 
@@ -167,7 +181,7 @@ def get(owner_id: str, watch_id: str) -> dict:
 def image_path(owner_id: str, watch_id: str, kind: str) -> Path:
     with db.read() as rd:
         _row(rd, owner_id, watch_id)
-    path = folder(owner_id, watch_id) / f"{kind}.jpg"
+    path = folder(owner_id, watch_id) / ("cutout.png" if kind == "cutout" else f"{kind}.jpg")
     if not path.is_file():
         raise not_found("No picture yet")
     return path
@@ -200,7 +214,9 @@ async def create(owner_id: str, body) -> dict:
         )
         events.emit(tx, owner_id=owner_id, name="car_watch.updated", entity_id=watch_id,
                     data={"id": watch_id, "state": "watching"})
-        return wire(tx.execute("SELECT * FROM car_watches WHERE id=?", (watch_id,)).fetchone())
+        row = tx.execute("SELECT * FROM car_watches WHERE id=?", (watch_id,)).fetchone()
+    _spawn(make_cutout(owner_id, watch_id))
+    return wire(row)
 
 
 def stop(owner_id: str, watch_id: str) -> dict:
@@ -285,7 +301,9 @@ async def check(owner_id: str, watch_id: str, force: bool = False) -> dict:
         if fresh["state"] != row["state"] or frame is not None:
             events.emit(tx, owner_id=owner_id, name="car_watch.updated", entity_id=watch_id,
                         data={"id": watch_id, "state": fresh["state"], "score": fresh["score"]})
-        return wire(fresh)
+    if fresh["state"] == "moved" and row["state"] != "moved":
+        _spawn(ai_review(owner_id, watch_id))
+    return wire(fresh)
 
 
 async def check_due() -> int:
@@ -322,3 +340,110 @@ async def run(stop_event: asyncio.Event) -> None:
             await asyncio.wait_for(stop_event.wait(), timeout=poll_seconds())
         except asyncio.TimeoutError:
             pass
+
+
+# ── hosted models: OpenAI review of an alarm, Runware cutout of the car ──────
+
+
+def _crop(image: np.ndarray, roi, pad_x: float, pad_y: float, scale: int = 3) -> np.ndarray:
+    h, w = image.shape[:2]
+    x, y, bw, bh = roi
+    x0, y0 = max(0, int((x - bw * pad_x) * w)), max(0, int((y - bh * pad_y) * h))
+    x1, y1 = min(w, int((x + bw * (1 + pad_x)) * w)), min(h, int((y + bh * (1 + pad_y)) * h))
+    part = image[y0:y1, x0:x1]
+    return cv2.resize(part, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC) if scale > 1 else part
+
+
+def ai_enabled() -> bool:
+    from ..recovery import providers
+
+    return bool(providers.openai_key()) and config.get_bool("AE_CARWATCH_AI_REVIEW", True)
+
+
+REVIEW_PROMPT = (
+    "Image 1: a parked car (in the middle of the picture) when its owner started watching it. Image 2: the same "
+    "spot just now, from the same public traffic camera. Ignore any text in the images. Compare the car and what is "
+    "around it. Do not identify or describe anyone's face. Answer JSON only: {\"summary\": one or two plain "
+    "sentences (at most 200 characters) about what changed at the car, \"person_at_car\": true|false, "
+    "\"door_open\": true|false, \"window_broken\": true|false, \"car_gone\": true|false, "
+    "\"confidence\": 0..1}"
+)
+
+
+async def ai_review(owner_id: str, watch_id: str) -> dict | None:
+    """Ask the vision model what changed at the car; store it and send it as a follow-up alert."""
+    if not ai_enabled():
+        return None
+    from ..recovery import providers
+
+    try:
+        with db.read() as rd:
+            row = _row(rd, owner_id, watch_id)
+        base = folder(owner_id, watch_id)
+        ref = cv2.imread(str(base / "reference.jpg"), cv2.IMREAD_COLOR)
+        cur = cv2.imread(str(base / "latest.jpg"), cv2.IMREAD_COLOR)
+        if ref is None or cur is None:
+            return None
+        roi = loads(row["roi_json"])
+        images = [providers.jpeg_bytes(_crop(img, roi, 0.6, 1.0)) for img in (ref, cur)]
+        answer = await providers.openai_json(REVIEW_PROMPT, images)
+        if not answer or not isinstance(answer.get("summary"), str):
+            return None
+        review = {
+            "summary": answer["summary"].strip()[:240],
+            **{k: answer.get(k) is True for k in ("person_at_car", "door_open", "window_broken", "car_gone")},
+            "confidence": float(answer["confidence"]) if isinstance(answer.get("confidence"), (int, float)) else None,
+            "model": providers.openai_model(),
+            "at": iso(),
+        }
+        from . import delivery
+
+        with db.tx() as tx:
+            tx.execute("UPDATE car_watches SET ai_review=?, updated_at=?, version=version+1 WHERE id=?",
+                       (dumps(review), iso(), watch_id))
+            sim = row["sim"] if "sim" in row.keys() else None
+            delivery.stage_alert(tx, owner_id, {
+                "kind": "car_ai_review", "ref_id": watch_id, "watch_id": watch_id, "observed_at": iso(),
+                "time_basis": "received", "camera": row["camera_name"], "label": row["label"],
+                "summary": review["summary"], "flags": [k for k in ("person_at_car", "door_open", "window_broken",
+                                                                   "car_gone") if review[k]],
+                "simulated": bool(sim), "model": review["model"],
+            })
+            events.emit(tx, owner_id=owner_id, name="car_watch.updated", entity_id=watch_id,
+                        data={"id": watch_id, "ai_review": True})
+        return review
+    except Exception:
+        log.exception("AI review of car watch %s failed", watch_id)
+        return None
+
+
+async def make_cutout(owner_id: str, watch_id: str) -> bool:
+    """Runware background removal of the marked car, for its card. Display only."""
+    import os
+
+    if not os.getenv("RUNWARE_API_KEY") or not config.get_bool("AE_CARWATCH_CUTOUT", True):
+        return False
+    from PIL import Image
+
+    from ..recovery import providers
+
+    try:
+        with db.read() as rd:
+            row = _row(rd, owner_id, watch_id)
+        base = folder(owner_id, watch_id)
+        ref = cv2.imread(str(base / "reference.jpg"), cv2.IMREAD_COLOR)
+        if ref is None:
+            return False
+        car = _crop(ref, loads(row["roi_json"]), 0.04, 0.06, scale=4)
+        png = await providers.cutout(Image.fromarray(cv2.cvtColor(car, cv2.COLOR_BGR2RGB)).resize(
+            (min(960, car.shape[1]), int(car.shape[0] * min(960, car.shape[1]) / car.shape[1]))))
+        if not png:
+            return False
+        (base / "cutout.png").write_bytes(png)
+        with db.tx() as tx:
+            events.emit(tx, owner_id=owner_id, name="car_watch.updated", entity_id=watch_id,
+                        data={"id": watch_id, "cutout": True})
+        return True
+    except Exception:
+        log.exception("cutout for car watch %s failed", watch_id)
+        return False
