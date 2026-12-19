@@ -10,8 +10,10 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
 from autoeye.core import db
 from fastapi import HTTPException
@@ -58,7 +60,9 @@ def probe(path, *, decode=False):
     ]
     if decode:
         args.append("-count_frames")
-    result = subprocess.run([*args, str(path)], capture_output=True, timeout=30, check=True)
+    result = subprocess.run(
+        [*args, str(path)], capture_output=True, timeout=30, check=True
+    )
     metadata = json.loads(result.stdout)
     if result.stderr or not metadata["streams"]:
         raise ValueError("Undecodable video")
@@ -72,7 +76,6 @@ def command(path, chunk, seek_ms=0, *, paced=True, length_ms=None):
     args = [
         "ffmpeg",
         "-hide_banner",
-        "-nostdin",
         "-loglevel",
         "error",
         "-stats_period",
@@ -85,7 +88,7 @@ def command(path, chunk, seek_ms=0, *, paced=True, length_ms=None):
         "mov,matroska,webm,avi,mpegts",
     ]
     if paced:
-        args += ["-re", "-readrate_initial_burst", "0"]
+        args += ["-re"]
     if seek_ms:
         args += ["-ss", f"{seek_ms / 1000:.3f}"]
     args += ["-i", str(path)]
@@ -166,7 +169,9 @@ def acquire(job):
     token = uid()
     with db.tx() as tx:
         watch = read.watch_row(tx, job.owner_id, job.payload["watch_id"])
-        if watch["state"] in FINISHED or (watch["capture_until"] and watch["capture_until"] > stamp()):
+        if watch["state"] in FINISHED or (
+            watch["capture_until"] and watch["capture_until"] > stamp()
+        ):
             return None
         tx.execute(
             "UPDATE watches SET capture_token=?,capture_until=? WHERE id=?",
@@ -196,14 +201,24 @@ def save_reference(job, token, row, camera):
         file.write_bytes(sources.jpeg(crop(image, json.loads(row["roi_json"]))))
         now = stamp()
         mid = work.store(
-            job.owner_id, file, "photo", now, "replay" if camera.get("synthetic") else "received"
+            job.owner_id,
+            file,
+            "photo",
+            now,
+            "replay" if camera.get("synthetic") else "received",
         )
     with db.tx() as tx:
         current = check_lease(tx, job, token)
         work.pin(tx, row["id"], mid)
         state = "active" if current["state"] == "starting" else current["state"]
         work.update_watch(
-            tx, job, row["id"], state, started_at=now, last_frame_at=now, reference_media_id=mid
+            tx,
+            job,
+            row["id"],
+            state,
+            started_at=now,
+            last_frame_at=now,
+            reference_media_id=mid,
         )
 
 
@@ -225,15 +240,33 @@ def add_gap(tx, job, row, start, end, reason):
         VALUES (?,?,'outage',?,?,?,?,?,?)""",
         (event_id, wid, start, end, reason, offset(row["started_at"], start), now, now),
     )
-    work.notify(tx, job, "watch.segment", wid, watch_id=wid, start_ms=start, end_ms=end, gap=True)
-    work.notify(tx, job, "incident.created", event_id, watch_id=wid, incident_id=event_id, kind="outage")
-    work.dispatch(
+    work.notify(
         tx,
         job,
-        "notification",
-        "alert.deliver",
-        {"watch_id": wid, "incident_id": event_id},
-        f"alert:{event_id}",
+        "watch.segment",
+        wid,
+        watch_id=wid,
+        start_ms=start,
+        end_ms=end,
+        gap=True,
+    )
+    work.notify(
+        tx,
+        job,
+        "incident.created",
+        event_id,
+        watch_id=wid,
+        incident_id=event_id,
+        kind="outage",
+    )
+    work.alert(
+        tx,
+        job,
+        kind="outage",
+        ref_id=event_id,
+        watch_id=wid,
+        incident_id=event_id,
+        observed_at=offset(row["started_at"], start),
     )
 
 
@@ -242,7 +275,8 @@ def index_part(job, token, run, part, file, start, end, basis, reason):
     with db.read() as tx:
         row = check_lease(tx, job, token)
         if tx.execute(
-            "SELECT 1 FROM segments WHERE watch_id=? AND run_id=? AND part=?", (wid, run, part)
+            "SELECT 1 FROM segments WHERE watch_id=? AND run_id=? AND part=?",
+            (wid, run, part),
         ).fetchone():
             return
     duration = probe(file, decode=True)
@@ -251,8 +285,11 @@ def index_part(job, token, run, part, file, start, end, basis, reason):
     # Keep the encoder output until after the media row, reference and handoff commit together.
     with work.scratch(job.owner_id) as directory:
         ready = directory / "segment.mp4"
-        os.link(file, ready)
-        mid = work.store(job.owner_id, ready, "stream_part", offset(row["started_at"], start), basis)
+        # Windows sandboxed checkouts may disallow hardlinks; copying preserves recovery.
+        shutil.copyfile(file, ready)
+        mid = work.store(
+            job.owner_id, ready, "stream_part", offset(row["started_at"], start), basis
+        )
     with db.tx() as tx:
         row = check_lease(tx, job, token)
         last = read.through(tx, wid)
@@ -269,7 +306,14 @@ def index_part(job, token, run, part, file, start, end, basis, reason):
         )
         work.pin(tx, wid, mid)
         work.notify(
-            tx, job, "watch.segment", wid, watch_id=wid, media_id=mid, start_ms=start, end_ms=end
+            tx,
+            job,
+            "watch.segment",
+            wid,
+            watch_id=wid,
+            media_id=mid,
+            start_ms=start,
+            end_ms=end,
         )
         work.dispatch(
             tx,
@@ -303,18 +347,27 @@ def drain(job, token, directory):
 
 
 def run_root(job):
-    key = hashlib.sha256(job.payload["watch_id"].encode()).hexdigest()
+    key = hashlib.sha256(job.payload["watch_id"].encode()).hexdigest()[:32]
     return work.staging(job.owner_id) / key
 
 
 def recover(job, token):
     root = run_root(job)
     root.mkdir(mode=0o700, exist_ok=True)
-    runs = sorted(root.glob("*/run.json"), key=lambda p: json.loads(p.read_text())["base"])
+    runs = sorted(
+        root.glob("*/run.json"), key=lambda p: json.loads(p.read_text())["base"]
+    )
     for config in runs:
         drain(job, token, config.parent)
         # A non-finalized file has no proven end timestamp. The restart accounts for this time as a gap.
-        shutil.rmtree(config.parent)
+        if not config.parent.resolve().is_relative_to(root.resolve()):
+            raise ValueError("Invalid capture recovery directory")
+        try:
+            shutil.rmtree(config.parent)
+        except PermissionError:
+            log.warning(
+                "Prior encoder still finalizing; retaining its private staging directory"
+            )
 
 
 def finalize(job, token, reason):
@@ -328,7 +381,9 @@ def finalize(job, token, reason):
             AND id IN (SELECT media_id FROM media_refs WHERE parent_type='watch' AND parent_id=?)""",
             (expiry, job.owner_id, expiry, wid),
         )
-        state = "ended" if read.through(tx, wid) or row["state"] == "stopping" else "failed"
+        state = (
+            "ended" if read.through(tx, wid) or row["state"] == "stopping" else "failed"
+        )
         work.update_watch(
             tx,
             job,
@@ -340,19 +395,31 @@ def finalize(job, token, reason):
             capture_token=None,
             capture_until=None,
         )
-        result = {"watch_id": wid, "state": state, "through_ms": read.through(tx, wid), "reason": reason}
+        result = {
+            "watch_id": wid,
+            "state": state,
+            "through_ms": read.through(tx, wid),
+            "reason": reason,
+        }
     return result
 
 
 def graceful_stop(proc):
     if proc.poll() is None:
         try:
-            proc.send_signal(signal.SIGINT)
+            # ffmpeg's q command finalizes the last partial MP4 on Windows too.
+            if proc.stdin:
+                proc.stdin.write(b"q\n")
+                proc.stdin.flush()
+            elif os.name != "nt":
+                proc.send_signal(signal.SIGINT)
+            else:
+                proc.terminate()
             proc.wait(timeout=8)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
-        except ProcessLookupError:
+        except (ProcessLookupError, BrokenPipeError, OSError):
             pass
 
 
@@ -369,14 +436,14 @@ def encode(job, token, camera, path, start, reason, paced, length_ms):
     args = command(
         path,
         chunk,
-        start if camera["kind"] == "replay" else 0,
-        paced=paced and camera["kind"] == "replay",
+        start,
+        paced=paced,
         length_ms=length_ms,
     )
     proc = subprocess.Popen(
-        args,
+        [sys.executable, str(Path(__file__).with_name("encoder.py")), *args],
         cwd=directory,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -418,8 +485,12 @@ def encode(job, token, camera, path, start, reason, paced, length_ms):
                 pass
     finally:
         graceful_stop(proc)
+        if proc.stdin:
+            proc.stdin.close()
         monitor.join(timeout=1)
     drain(job, token, directory)
+    if not directory.resolve().is_relative_to(run_root(job).resolve()):
+        raise ValueError("Invalid capture staging directory")
     shutil.rmtree(directory)
     if result is not None:
         return result
@@ -430,7 +501,9 @@ def release(job, token, reason):
     with db.tx() as tx:
         row = check_lease(tx, job, token)
         state = "stopping" if row["state"] == "stopping" else "degraded"
-        work.update_watch(tx, job, row["id"], state, reason, capture_token=None, capture_until=None)
+        work.update_watch(
+            tx, job, row["id"], state, reason, capture_token=None, capture_until=None
+        )
 
 
 def record(job, *, paced=True, outage=None, token=None):
@@ -449,12 +522,20 @@ def record(job, *, paced=True, outage=None, token=None):
         if not storage_left():
             return finalize(job, token, "Disk reserve reached")
         camera = sources.source(row["camera_id"])
-        if camera["capabilities"].get("record") is not True or camera["kind"] not in ("replay", "video"):
+        if camera["capabilities"].get("record") is not True or camera["kind"] not in (
+            "replay",
+            "video",
+        ):
             return finalize(job, token, "Recording permission unavailable")
         path = sources.asset(camera)
-        duration = probe(path) if camera["kind"] == "replay" else None
+        # The approved asset adapter returns a finite local file, never rewind it as a live feed.
+        duration = probe(path)
         save_reference(job, token, row, camera)
-        start = max(through, elapsed(row["started_at"])) if row["reference_media_id"] else 0
+        start = (
+            max(through, elapsed(row["started_at"])) if row["reference_media_id"] else 0
+        )
+        if camera["kind"] == "replay":
+            start = ((start + 39) // 40) * 40
         if duration and through >= duration:
             return finalize(job, token, "End of replay")
         reason = "Camera worker restarted"
@@ -487,14 +568,20 @@ def record(job, *, paced=True, outage=None, token=None):
                 row = check_lease(tx, job, token)
                 if row["state"] != "stopping":
                     work.update_watch(tx, job, wid, "degraded", reason)
-            retry_at = time.monotonic() + min(15, 2 ** min(attempt, 4)) * random.uniform(0.9, 1.1)
+            retry_at = time.monotonic() + min(
+                15, 2 ** min(max(attempt - 1, 0), 4)
+            ) * random.uniform(0.9, 1.1)
             while time.monotonic() < retry_at and not STOP.wait(0.5):
                 if heartbeat(job, token) == "stopping":
                     with db.tx() as tx:
                         row = check_lease(tx, job, token)
-                        add_gap(tx, job, row, through, elapsed(row["started_at"]), reason)
+                        add_gap(
+                            tx, job, row, through, elapsed(row["started_at"]), reason
+                        )
                     return finalize(job, token, "Stopped by owner")
             start = max(through, elapsed(row["started_at"]))
+            if camera["kind"] == "replay":
+                start = ((start + 39) // 40) * 40
         release(job, token, "Worker restarting")
         return {"watch_id": wid, "state": "degraded"}
     except LostLease:

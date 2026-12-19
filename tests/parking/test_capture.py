@@ -20,7 +20,9 @@ def test_every_completed_second_including_idle_tail(platform, outage):
     result = capture.record(job, paced=False, outage=outage)
     assert result["state"] == "ended" and result["through_ms"] == 40000, result
     watch = platform.client.get(path).json()
-    assert watch["reference_media_id"] and watch["recorded_ms"] == (34000 if outage else 40000)
+    assert watch["reference_media_id"] and watch["recorded_ms"] == (
+        34000 if outage else 40000
+    )
     track = platform.client.get(path + "/timeline").json()
     assert len(platform.jobs("guard.inspect")) == len(track["segments"])
     assert track["segments"][-1]["end_ms"] == 40000

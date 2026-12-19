@@ -1,0 +1,334 @@
+.ae-parking {
+  --ae-line: #2b3c50;
+  --ae-muted: #9cb0c6;
+  color: #eef4fb;
+  background: #0b1521f5;
+  font:
+    14px/1.5 Inter,
+    system-ui,
+    sans-serif;
+  padding: 28px;
+  border: 1px solid var(--ae-line);
+  border-radius: 24px;
+  max-width: 1080px;
+  box-sizing: border-box;
+  box-shadow: 0 20px 80px #0005;
+}
+.ae-parking * {
+  box-sizing: border-box;
+}
+.ae-parking button,
+.ae-parking input,
+.ae-parking select {
+  font: inherit;
+}
+.ae-parking button {
+  cursor: pointer;
+  border: 1px solid #354c65;
+  border-radius: 9px;
+  color: #e5f0fc;
+  background: #1b2b3e;
+  padding: 9px 14px;
+}
+.ae-parking button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ae-parking button:focus-visible,
+.ae-parking input:focus-visible,
+.ae-parking select:focus-visible {
+  outline: 3px solid #69b8ff;
+  outline-offset: 3px;
+}
+.ae-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.ae-eyebrow {
+  color: #7fb0dd;
+  font: 600 10px/1.5 system-ui;
+  letter-spacing: 0.18em;
+}
+.ae-parking h1 {
+  font-size: clamp(26px, 3vw, 38px);
+  line-height: 1.1;
+  font-weight: 550;
+  letter-spacing: -0.04em;
+  margin: 12px 0;
+}
+.ae-badge {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  border: 1px solid #755f38;
+  color: #e8bf7b;
+  border-radius: 20px;
+  padding: 6px 10px;
+}
+.ae-muted,
+.ae-dated {
+  font-size: 12px;
+  color: var(--ae-muted);
+}
+.ae-dated {
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.ae-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 20px 0;
+}
+.ae-filters label,
+.ae-camera-label {
+  display: block;
+  font-size: 10px;
+  color: var(--ae-muted);
+}
+.ae-parking select,
+.ae-filters input {
+  display: block;
+  width: 100%;
+  background: #142335;
+  border: 1px solid #2b4058;
+  color: #dfe9f5;
+  padding: 9px;
+  border-radius: 8px;
+  margin-top: 4px;
+}
+.ae-filters > button {
+  align-self: end;
+}
+.ae-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.8fr) minmax(330px, 1.2fr);
+  gap: 18px;
+}
+.ae-lots {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ae-parking .ae-lot {
+  display: block;
+  text-align: left;
+  padding: 18px;
+  background: #111e2d;
+  border: 1px solid #2a3b4f;
+  border-radius: 14px;
+}
+.ae-parking .ae-lot.selected {
+  border-color: #6bb7fb;
+  background: linear-gradient(135deg, #16334e, #101e2d);
+}
+.ae-lot-title {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+  gap: 14px;
+}
+.ae-lot-title small {
+  font-weight: 400;
+  color: var(--ae-muted);
+  font-size: 10px;
+}
+.ae-coverage {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 20px 0 14px;
+}
+.ae-coverage > b {
+  font-size: 42px;
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  color: #85c7ff;
+}
+.ae-coverage > span {
+  font-size: 11px;
+  color: var(--ae-muted);
+}
+.ae-coverage strong {
+  font-weight: 500;
+  color: #ecf4fc;
+}
+.ae-meter {
+  height: 5px;
+  background: #23394e;
+  display: block;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ae-meter > span {
+  display: block;
+  background: #64b4fa;
+  height: 100%;
+}
+.ae-stats {
+  display: flex;
+  justify-content: space-between;
+  margin: 16px 0 8px;
+  font-size: 10px;
+  color: var(--ae-muted);
+}
+.ae-stats b {
+  font-size: 19px;
+  color: #f4dfb4;
+  display: block;
+  font-weight: 500;
+}
+.ae-choice {
+  display: block;
+  border-top: 1px solid #31506d;
+  margin-top: 14px;
+  padding-top: 10px;
+  font-size: 10px;
+  color: #a4d4fb;
+}
+.ae-detail {
+  border: 1px solid var(--ae-line);
+  border-radius: 14px;
+  padding: 18px;
+  background: #0e1b29;
+}
+.ae-section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ae-parking h2 {
+  font-weight: 500;
+  font-size: 18px;
+  margin: 0 0 14px;
+}
+.ae-spaces {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+  margin-bottom: 18px;
+}
+.ae-spaces button {
+  padding: 10px 4px;
+  background: #17354b;
+  border-color: #285e7f;
+}
+.ae-spaces button small {
+  display: block;
+  font-size: 8px;
+  color: #a0c7df;
+}
+.ae-spaces button.uncovered {
+  background: #1d2530;
+  border-color: #384351;
+}
+.ae-spaces button.chosen {
+  outline: 2px solid #6ce9b1;
+}
+.ae-camera-label {
+  margin-bottom: 10px;
+}
+.ae-consent {
+  display: flex;
+  gap: 9px;
+  font-size: 11px;
+  margin: 16px 0;
+  align-items: start;
+}
+.ae-parking .ae-primary {
+  width: 100%;
+  background: #79c5ff;
+  color: #092238;
+  border-color: #79c5ff;
+  font-weight: 600;
+}
+.ae-parking details {
+  font-size: 11px;
+  color: #adc1d7;
+  margin-top: 20px;
+}
+.ae-parking summary {
+  cursor: pointer;
+}
+.ae-parking details ul {
+  padding-left: 18px;
+}
+.ae-map-key {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ae-line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  font-size: 10px;
+  color: var(--ae-muted);
+}
+.ae-map-key p,
+.ae-map-key small {
+  width: 100%;
+  margin: 0;
+}
+.ae-map-key strong {
+  color: #e5eef9;
+}
+.ae-monitor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid #376f64;
+  border-radius: 12px;
+  background: #102f2c;
+  padding: 14px;
+  margin: 18px 0;
+}
+.ae-monitor small {
+  display: block;
+  font-size: 10px;
+  color: #a6c9c1;
+}
+.ae-monitor button {
+  margin-left: auto;
+  font-size: 11px;
+}
+.ae-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6ce9b1;
+  box-shadow: 0 0 16px #6ce9b155;
+}
+.ae-error {
+  border: 1px solid #9d6348;
+  padding: 10px;
+  border-radius: 8px;
+  color: #f4c9ae;
+  font-size: 12px;
+}
+.ae-error button {
+  font-size: 10px;
+  margin-left: 10px;
+}
+@media (max-width: 760px) {
+  .ae-layout {
+    grid-template-columns: 1fr;
+  }
+  .ae-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ae-parking {
+    padding: 18px;
+  }
+  .ae-heading {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ae-parking * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

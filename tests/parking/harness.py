@@ -51,6 +51,13 @@ class Platform:
         with self.tx() as tx:
             tx.executescript("PRAGMA journal_mode=WAL;" + SCHEMA)
             tx.executescript(Path("autoeye/migrations/010_parking.sql").read_text())
+            tx.executescript(Path("autoeye/migrations/011_history.sql").read_text())
+            tx.executescript(
+                Path("autoeye/migrations/012_history_boundary.sql").read_text()
+            )
+            tx.executescript(
+                Path("autoeye/migrations/013_parking_commands.sql").read_text()
+            )
             sources.seed(tx)
 
     @contextmanager
@@ -74,14 +81,27 @@ class Platform:
             (owner_id, name, entity_id, dumps(data), trace_id, stamp()),
         ).lastrowid
 
-    def enqueue(self, tx, *, owner_id, role, kind, payload, dedupe, trace_id, via="local"):
+    def enqueue(
+        self, tx, *, owner_id, role, kind, payload, dedupe, trace_id, via="local"
+    ):
         tx.execute(
             """INSERT OR IGNORE INTO jobs VALUES (?,?,?,?,?,?,?,?,'queued',?)""",
-            (uid(), owner_id, role, kind, dumps(payload), dedupe, trace_id, via, stamp()),
+            (
+                uid(),
+                owner_id,
+                role,
+                kind,
+                dumps(payload),
+                dedupe,
+                trace_id,
+                via,
+                stamp(),
+            ),
         )
         return dict(
             tx.execute(
-                "SELECT * FROM jobs WHERE owner_id=? AND role=? AND dedupe=?", (owner_id, role, dedupe)
+                "SELECT * FROM jobs WHERE owner_id=? AND role=? AND dedupe=?",
+                (owner_id, role, dedupe),
             ).fetchone()
         )
 
@@ -97,7 +117,9 @@ class Platform:
             via=via,
         )
 
-    def put(self, path, *, owner_id, kind, observed_at, time_basis, redaction, ttl_hours):
+    def put(
+        self, path, *, owner_id, kind, observed_at, time_basis, redaction, ttl_hours
+    ):
         data = Path(path).read_bytes()
         key = uid()
         target = self.root / (key + Path(path).suffix)
@@ -149,7 +171,17 @@ class Platform:
         return {**dict(result), "origin": json.loads(result["origin_json"])}
 
     def register_source(
-        self, tx, *, owner_id, case_id, kind, media_id, point, observed_at, time_basis, camera_id=None
+        self,
+        tx,
+        *,
+        owner_id,
+        case_id,
+        kind,
+        media_id,
+        point,
+        observed_at,
+        time_basis,
+        camera_id=None,
     ):
         self.case_snapshot(tx, owner_id, case_id)
         digest = tx.execute(
@@ -159,7 +191,17 @@ class Platform:
         sid = uid()
         created = tx.execute(
             "INSERT OR IGNORE INTO sources VALUES (?,?,?,?,?,?,?,?,?)",
-            (sid, case_id, camera_id, kind, media_id, observed_at, time_basis, dumps(point), key),
+            (
+                sid,
+                case_id,
+                camera_id,
+                kind,
+                media_id,
+                observed_at,
+                time_basis,
+                dumps(point),
+                key,
+            ),
         ).rowcount
         if created:
             tx.execute("INSERT INTO media_refs VALUES (?,'source',?)", (media_id, sid))
@@ -185,7 +227,16 @@ def isolated(root, patch):
     patch.setitem(sys.modules, "autoeye.recovery", recovery)
     patch.setitem(sys.modules, "autoeye.recovery.ingest", stub)
     # Import freshly for each independent app, then restore any real team modules.
-    modules = ("routes", "work", "capture", "agents", "render", "guard", "search")
+    modules = (
+        "routes",
+        "work",
+        "capture",
+        "agents",
+        "render",
+        "guard",
+        "search",
+        "inspection",
+    )
     for name in modules:
         patch.delitem(sys.modules, f"autoeye.parking.{name}", raising=False)
         patch.delattr(autoeye.parking, name, raising=False)

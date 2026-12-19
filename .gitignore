@@ -64,3 +64,16 @@ dist/
 # OS
 .DS_Store
 !.env.autoeye.example
+
+# Person B local tools and private identities
+*.egg-info/
+packages/clip-to-timeline/build/
+.venv*/
+.autoeye/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.env.autoeye
+node_modules/
+dist/

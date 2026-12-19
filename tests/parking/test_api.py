@@ -27,7 +27,9 @@ def test_discovery_and_signed_in_preview(platform):
     assert len(client.get("cameras?mode=guard").json()["items"]) == 2
     assert len(client.get("cameras?mode=search").json()["items"]) == 2
     image = client.get("cameras/park-01/preview")
-    assert image.content[:2] == b"\xff\xd8" and image.headers["x-time-basis"] == "replay"
+    assert (
+        image.content[:2] == b"\xff\xd8" and image.headers["x-time-basis"] == "replay"
+    )
     assert client.get("cameras/exit-01/preview").status_code == 503
 
 
@@ -70,7 +72,9 @@ def test_start_stop_and_ownership(platform):
     ],
 )
 def test_rejects_unapproved_sources(platform, changes, code):
-    assert platform.client.post("watches", json={**START, **changes}).status_code == code
+    assert (
+        platform.client.post("watches", json={**START, **changes}).status_code == code
+    )
     assert not platform.jobs("watch.start")
 
 

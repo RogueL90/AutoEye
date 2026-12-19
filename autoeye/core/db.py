@@ -8,7 +8,6 @@
 Keep transactions short and free of network or decoding work.
 """
 
-import fcntl
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -16,6 +15,7 @@ from pathlib import Path
 
 from .. import config
 from .util import iso, sha256_hex
+from .locking import exclusive
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 _MIGRATION_NAME = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")
@@ -80,8 +80,8 @@ def migrate(path: Path | None = None, directory: Path = MIGRATIONS) -> list[str]
     """
     path = path or db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path.with_suffix(".migrate.lock"), "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with open(path.with_suffix(".migrate.lock"), "a+") as lock:
+        exclusive(lock)
         conn = connect(path)
         try:
             conn.execute(
