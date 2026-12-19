@@ -1,13 +1,13 @@
 """A · Car watch routes: mark a car in a public camera picture and follow it."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import FileResponse
 from pydantic import Field, field_validator
 
 from ..contracts import Strict
 from ..core import auth
 from ..core.auth import Owner
-from . import carwatch
+from . import carsim, carwatch
 
 router = APIRouter(tags=["car watch"])
 
@@ -38,6 +38,22 @@ async def create(body: CarWatchCreate, who: Owner = Depends(auth.owner)):
 @router.get("/car-watches")
 def list_watches(who: Owner = Depends(auth.owner)):
     return {"items": carwatch.list_for(who.owner_id), "poll_seconds": carwatch.poll_seconds()}
+
+
+@router.get("/car-watches/simulations")
+def simulations(who: Owner = Depends(auth.owner)):
+    return {"items": carsim.scenarios()}
+
+
+@router.post("/car-watches/simulations/{name}/start", status_code=201)
+async def start_simulation(name: str = Path(pattern=r"^[a-z0-9-]{1,40}$"), who: Owner = Depends(auth.owner)):
+    return await carsim.start(who.owner_id, name)
+
+
+@router.get("/car-watches/simulations/{name}/clip")
+def simulation_clip(name: str = Path(pattern=r"^[a-z0-9-]{1,40}$"), who: Owner = Depends(auth.owner)):
+    return FileResponse(carsim.clip_path(name), media_type="video/mp4",
+                        headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/car-watches/{watch_id}")

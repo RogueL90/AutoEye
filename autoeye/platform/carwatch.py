@@ -31,7 +31,9 @@ log = logging.getLogger("autoeye.carwatch")
 
 PRESENT = 0.55  # match at or above: the car is there
 GONE = 0.40  # match below: the car is not where it was
-GONE_CHECKS = 2  # new pictures in a row below GONE before alerting
+GONE_CHECKS = 2  # new pictures in a row below GONE (or disturbed) before alerting
+DISTURBED = 0.012  # share of the car box that changed sharply: someone or something is at the car
+LOCAL_OVER_GLOBAL = 8  # ...and the change must be concentrated at the car, not the whole picture (rain, light)
 ACTIVE = ("watching", "moved", "offline")
 
 
@@ -93,6 +95,39 @@ def match(reference: np.ndarray, current: np.ndarray, roi) -> float:
     return float(np.nan_to_num(result.max(), nan=0.0))
 
 
+def disturbance(reference: np.ndarray, current: np.ndarray, roi) -> tuple[float, float]:
+    """Share of the car box that changed sharply, and the same share for the whole picture.
+
+    The new picture is first aligned on the car (best template offset), so a camera
+    that shifts by a few pixels does not count as a change.
+    """
+    h, w = reference.shape[:2]
+    if current.shape[:2] != (h, w):
+        current = cv2.resize(current, (w, h), interpolation=cv2.INTER_AREA)
+    a = cv2.GaussianBlur(cv2.cvtColor(reference, cv2.COLOR_BGR2GRAY), (5, 5), 0)
+    b = cv2.GaussianBlur(cv2.cvtColor(current, cv2.COLOR_BGR2GRAY), (5, 5), 0)
+    x0, y0, x1, y1 = _box(roi, w, h)
+    px, py = max(4, (x1 - x0) // 4), max(4, (y1 - y0) // 4)
+    wx0, wy0 = max(0, x0 - px), max(0, y0 - py)
+    window = b[wy0:min(h, y1 + py), wx0:min(w, x1 + px)]
+    template = a[y0:y1, x0:x1]
+    dx = dy = 0
+    if template.size and window.shape[0] >= template.shape[0] and window.shape[1] >= template.shape[1]:
+        _, _, _, (bx, by) = cv2.minMaxLoc(cv2.matchTemplate(window, template, cv2.TM_CCOEFF_NORMED))
+        dx, dy = wx0 + bx - x0, wy0 + by - y0
+    here = b[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
+    if here.shape != template.shape:
+        here = b[y0:y1, x0:x1]
+    local = float((np.abs(here.astype(np.int16) - template.astype(np.int16)) > 30).mean())
+    overall = float((np.abs(b.astype(np.int16) - a.astype(np.int16)) > 30).mean())
+    return local, overall
+
+
+def is_disturbed(reference: np.ndarray, current: np.ndarray, roi) -> bool:
+    local, overall = disturbance(reference, current, roi)
+    return local >= DISTURBED and local >= LOCAL_OVER_GLOBAL * max(overall, 1e-4)
+
+
 # ── records ─────────────────────────────────────────────────────────────────
 
 
@@ -105,6 +140,8 @@ def wire(row) -> dict:
         "score": None if row["score"] is None else round(row["score"], 3), "misses": row["misses"],
         "last_frame_at": row["last_frame_at"], "last_checked_at": row["last_checked_at"],
         "moved_at": row["moved_at"], "created_at": row["created_at"], "version": row["version"],
+        "sim": row["sim"] if "sim" in row.keys() else None,
+        "alarm": row["alarm"] if "alarm" in row.keys() else None,
     }
 
 
@@ -179,11 +216,12 @@ def stop(owner_id: str, watch_id: str) -> dict:
 # ── checking ────────────────────────────────────────────────────────────────
 
 
-def _alert(tx, row, score: float) -> None:
+def _alert(tx, row, score: float, cause: str) -> None:
     from . import delivery
 
+    sim = row["sim"] if "sim" in row.keys() else None
     delivery.stage_alert(tx, row["owner_id"], {
-        "kind": "car_moved", "ref_id": row["id"], "watch_id": row["id"], "observed_at": iso(),
+        "kind": "car_break_in" if cause == "break_in" else "car_moved", "simulated": bool(sim), "ref_id": row["id"], "watch_id": row["id"], "observed_at": iso(),
         "time_basis": "received", "camera": row["camera_name"], "label": row["label"], "score": score,
     })
 
@@ -193,7 +231,16 @@ async def check(owner_id: str, watch_id: str, force: bool = False) -> dict:
         row = _row(rd, owner_id, watch_id)
     if row["state"] not in ACTIVE:
         return wire(row)
-    frame = await fetch_frame(row["camera_id"])
+    sim = row["sim"] if "sim" in row.keys() else None
+    if sim:
+        from . import carsim
+
+        try:
+            frame = carsim.frame_for(watch_id, sim)
+        except Exception:
+            frame = None
+    else:
+        frame = await fetch_frame(row["camera_id"])
     now = iso()
     with db.tx() as tx:
         row = _row(tx, owner_id, watch_id)
@@ -212,23 +259,27 @@ async def check(owner_id: str, watch_id: str, force: bool = False) -> dict:
             base = folder(owner_id, watch_id)
             reference = cv2.imread(str(base / "reference.jpg"), cv2.IMREAD_COLOR)
             (base / "latest.jpg").write_bytes(raw)
-            score = match(reference, image, loads(row["roi_json"])) if reference is not None else 0.0
+            roi = loads(row["roi_json"])
+            score = match(reference, image, roi) if reference is not None else 0.0
+            disturbed = reference is not None and score >= GONE and is_disturbed(reference, image, roi)
             misses, state, moved_at = row["misses"], row["state"], row["moved_at"]
-            if score >= PRESENT:
-                misses, state = 0, "watching"
-            elif score < GONE:
+            alarm = row["alarm"] if "alarm" in row.keys() else None
+            if score < GONE or disturbed:
                 misses += 1
                 if misses >= GONE_CHECKS and state != "moved":
+                    alarm = "break_in" if disturbed else "moved"
                     state, moved_at = "moved", now
-                    _alert(tx, row, score)
+                    _alert(tx, row, score, alarm)
                 elif state == "offline":
                     state = "watching"
+            elif score >= PRESENT:
+                misses, state, alarm = 0, "watching", None
             elif state == "offline":
                 state = "watching"
             tx.execute(
                 "UPDATE car_watches SET state=?, score=?, misses=?, last_hash=?, last_frame_at=?, last_checked_at=?, "
-                "moved_at=?, updated_at=?, version=version+1 WHERE id=?",
-                (state, score, misses, digest, now, now, moved_at, now, watch_id),
+                "moved_at=?, alarm=?, updated_at=?, version=version+1 WHERE id=?",
+                (state, score, misses, digest, now, now, moved_at, alarm, now, watch_id),
             )
         fresh = tx.execute("SELECT * FROM car_watches WHERE id=?", (watch_id,)).fetchone()
         if fresh["state"] != row["state"] or frame is not None:
@@ -245,7 +296,7 @@ async def check_due() -> int:
         if not db.table_exists(rd, "car_watches"):
             return 0
         rows = rd.execute("SELECT id, owner_id, last_checked_at FROM car_watches WHERE state IN "
-                          "('watching','moved','offline') ORDER BY last_checked_at").fetchall()
+                          "('watching','moved','offline') AND sim IS NULL ORDER BY last_checked_at").fetchall()
     from ..core.util import now, parse_iso
 
     done = 0

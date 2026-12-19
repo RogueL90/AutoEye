@@ -1,0 +1,43 @@
+{
+  "title": "Break-in at Oxford St & Young St (simulation)",
+  "camera_id": "nsw-bf8f8b63-e84a-4dfa-b6bf-d1a2566bf1d7",
+  "camera_name": "Oxford St & Young St",
+  "label": "Red SUV",
+  "lat": -33.88485,
+  "lon": 151.22492,
+  "roi": [
+    0.12,
+    0.645,
+    0.14,
+    0.105
+  ],
+  "duration_s": 20.0,
+  "clip": "clip.mp4",
+  "frames": [
+    {
+      "file": "f0.jpg",
+      "at_s": 0.0
+    },
+    {
+      "file": "f1.jpg",
+      "at_s": 4.0
+    },
+    {
+      "file": "f2.jpg",
+      "at_s": 7.0
+    },
+    {
+      "file": "f3.jpg",
+      "at_s": 8.5
+    },
+    {
+      "file": "f4.jpg",
+      "at_s": 11.5
+    },
+    {
+      "file": "f5.jpg",
+      "at_s": 15.0
+    }
+  ],
+  "generated": "Stills edited from a real public camera picture by an AI image model (Antigravity image-generator, Nano Banana). Simulation only."
+}

@@ -65,7 +65,11 @@ const results = computed(() => {
 const frameUrl = computed(() =>
   camera.value ? `/api/cctv/frame/${encodeURIComponent(camera.value.id)}?ts=${Math.floor(tick.value / 10000)}` : null,
 );
-const here = computed(() => watches.value.filter((w) => w.camera_id === camera.value?.id));
+const here = computed(() =>
+  sim.value
+    ? watches.value.filter((w) => w.id === sim.value.watchId)
+    : watches.value.filter((w) => w.camera_id === camera.value?.id && !w.sim),
+);
 const ago = (t) => {
   if (!t) return 'never';
   const s = Math.max(0, Math.round((Date.now() - new Date(t).getTime()) / 1000));
@@ -98,7 +102,7 @@ const STATE = {
 };
 // A watched car whose last picture did not match (e.g. a bus in the way) is
 // not "moved" until it misses twice; say so instead of "Car is there".
-const stateOf = (w) => STATE[w.state === 'watching' && w.score != null && w.score < 0.55 ? 'unsure' : w.state] || { text: w.state, cls: '' };
+const stateOf = (w) => (w.sim && w.state === 'moved' ? { text: 'Break-in!', cls: 'bad' } : null) || STATE[w.state === 'watching' && w.score != null && w.score < 0.55 ? 'unsure' : w.state] || { text: w.state, cls: '' };
 
 async function loadWatches() {
   try {
@@ -106,9 +110,106 @@ async function loadWatches() {
     watches.value = r.items;
     pollSeconds.value = r.poll_seconds;
     drawWatched();
+    const run = sim.value && watches.value.find((w) => w.id === sim.value.watchId);
+    if (run?.state === 'moved' && !sim.value.alarmed) raiseAlarm(run);
   } catch {
     /* keep the last list */
   }
+}
+
+// ── Simulated break-in (AI-generated footage) ───────────────────────────────
+const scenarios = ref([]);
+const sim = ref(null); // { watchId, clipUrl, title, alarmed }
+const alarm = ref(null); // { label, camera }
+const scenarioHere = computed(() => scenarios.value.find((s) => s.camera_id === camera.value?.id));
+const paired = computed(() => store.pairingStatus?.state === 'verified');
+let audio = null;
+let siren = null;
+let simTimer = null;
+
+function startSiren() {
+  if (!audio) return;
+  stopSiren();
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.type = 'sawtooth';
+  gain.gain.value = 0.08;
+  osc.connect(gain).connect(audio.destination);
+  const t = audio.currentTime;
+  for (let i = 0; i < 24; i++) {
+    osc.frequency.setValueAtTime(650, t + i * 0.9);
+    osc.frequency.linearRampToValueAtTime(1250, t + i * 0.9 + 0.45);
+    osc.frequency.linearRampToValueAtTime(650, t + i * 0.9 + 0.9);
+  }
+  osc.start();
+  osc.stop(t + 24 * 0.9);
+  siren = osc;
+}
+function stopSiren() {
+  try {
+    siren?.stop();
+  } catch {
+    /* already stopped */
+  }
+  siren = null;
+}
+
+function raiseAlarm(w) {
+  sim.value.alarmed = true;
+  alarm.value = { label: w.label || 'Your car', camera: w.camera_name };
+  startSiren();
+}
+function silence() {
+  stopSiren();
+  alarm.value = null;
+}
+
+async function simulate() {
+  if (busy.value || !scenarioHere.value) return;
+  // Audio may only start from a click, so unlock it now for the alarm later.
+  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+  audio.resume?.();
+  busy.value = true;
+  error.value = null;
+  silence();
+  draft.value = null;
+  try {
+    const r = await request(`car-watches/simulations/${scenarioHere.value.name}/start`, { method: 'POST' });
+    sim.value = { watchId: r.watch.id, clipUrl: `/ae/v1/${r.clip_url}`, title: r.scenario.title, alarmed: false };
+    showWall.value = true;
+    await loadWatches();
+    clearInterval(simTimer);
+    simTimer = setInterval(loadWatches, 1000);
+  } catch (err) {
+    error.value = err.message;
+  } finally {
+    busy.value = false;
+  }
+}
+// Zoomed inset on the watched car during a simulation (same clip, cropped).
+const mainVideo = ref(null);
+const zoomVideo = ref(null);
+const zoom = computed(() => {
+  const w = sim.value && watches.value.find((x) => x.id === sim.value.watchId);
+  if (!w) return null;
+  const [x, y, bw, bh] = w.roi;
+  const zx = Math.max(0, x - bw * 0.5), zy = Math.max(0, y - bh * 0.9);
+  const zw = Math.min(1 - zx, bw * 2), zh = Math.min(1 - zy, bh * 2.4);
+  const fw = w.frame?.w || 4, fh = w.frame?.h || 3;
+  return {
+    box: { aspectRatio: `${(zw * fw) / (zh * fh)}` },
+    video: { width: `${100 / zw}%`, height: `${100 / zh}%`, left: `${(-zx / zw) * 100}%`, top: `${(-zy / zh) * 100}%` },
+  };
+});
+function syncZoom() {
+  const a = mainVideo.value, b = zoomVideo.value;
+  if (a && b && Math.abs(a.currentTime - b.currentTime) > 0.25) b.currentTime = a.currentTime;
+}
+
+function endSim() {
+  clearInterval(simTimer);
+  silence();
+  sim.value = null;
 }
 
 function drawWatched() {
@@ -187,6 +288,7 @@ function pick(entry, { fly = true } = {}) {
   } else if (home.key !== area.value.key) {
     area.value = home;
   }
+  if (sim.value && c.id !== camera.value?.id) endSim();
   camera.value = { ...c, title: spot?.name || entry.name || cleanName(c.name), place: area.value.name };
   draft.value = null;
   frameOk.value = true;
@@ -283,6 +385,7 @@ function onKey(e) {
 onMounted(async () => {
   catalog.value = await publicCameras();
   await loadWatches();
+  request('car-watches/simulations').then((r) => (scenarios.value = r.items)).catch(() => {});
   // Coming from Parking → "Watch my car at …": open that spot's camera.
   const lot = store.params?.lot;
   chooseArea(AREAS[0], { open: !lot?.camera_id });
@@ -298,6 +401,8 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   timers.forEach(clearInterval);
+  endSim();
+  audio?.close?.();
   offEvent?.();
   offPick?.();
   window.removeEventListener('keydown', onKey);
@@ -316,7 +421,8 @@ onBeforeUnmount(() => {
       <h3>Your cars</h3>
       <div v-for="w in localWatches" :key="w.id" class="ae-card watch" :class="stateOf(w).cls">
         <div class="ae-row">
-          <strong style="flex: 1">{{ w.label || 'Car' }} <span class="ae-muted">· {{ w.camera_name }}, {{ placeOf(w) }}</span></strong>
+          <strong style="flex: 1">{{ w.label || 'Car' }} <span class="ae-muted">· {{ w.camera_name }}, {{ placeOf(w) }}</span>
+            <span v-if="w.sim" class="simtag">SIMULATION</span></strong>
           <span class="pill" :class="stateOf(w).cls">{{ stateOf(w).text }}</span>
         </div>
         <div class="crops">
@@ -373,24 +479,49 @@ onBeforeUnmount(() => {
             <strong>{{ camera.title }}</strong>
             <span class="ae-muted"> · {{ camera.place }} · {{ localTime }} local · {{ camera.provider }}</span>
           </div>
-          <span class="live">● LIVE</span>
+          <span v-if="sim" class="simtag big">SIMULATION · AI-generated footage</span>
+          <span v-else class="live">● LIVE</span>
           <button class="ae-btn" type="button" @click="showWall = false">Map</button>
         </div>
         <div class="frame-wrap">
           <div ref="imgBox" class="frame" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up">
-            <img :src="frameUrl" :alt="`Latest picture from ${camera.title}`" draggable="false" @load="frameOk = true" @error="frameOk = false" />
+            <video v-if="sim" ref="mainVideo" :key="sim.watchId" :src="sim.clipUrl" autoplay muted playsinline :aria-label="sim.title" @timeupdate="syncZoom"></video>
+            <img v-else :src="frameUrl" :alt="`Latest picture from ${camera.title}`" draggable="false" @load="frameOk = true" @error="frameOk = false" />
             <div v-for="w in here" :key="w.id" class="box" :class="stateOf(w).cls" :style="boxStyle(w.roi)">
               <span>{{ w.label || 'Car' }} · {{ stateOf(w).text }}</span>
             </div>
             <div v-if="draft && (draft.w || drag)" class="box draft" :style="boxStyle(draft)"></div>
           </div>
         </div>
-        <p v-if="!frameOk" class="ae-alert">This camera is not sending a picture right now. Try another one.</p>
+        <p v-if="!frameOk && !sim" class="ae-alert">This camera is not sending a picture right now. Try another one.</p>
+        <figure v-if="sim && zoom" class="zoom" :class="{ hot: alarm }">
+          <div class="zoom-box" :style="zoom.box">
+            <video ref="zoomVideo" :key="sim.watchId + ':z'" :src="sim.clipUrl" autoplay muted playsinline aria-hidden="true" :style="zoom.video"></video>
+          </div>
+          <figcaption>Zoom on {{ watches.find((w) => w.id === sim.watchId)?.label || 'your car' }}</figcaption>
+        </figure>
+        <div v-if="alarm" class="alarm" role="alert">
+          <strong>🚨 Break-in detected</strong>
+          <span>Someone is at <b>{{ alarm.label }}</b> · {{ alarm.camera }}</span>
+          <span class="small">{{ paired ? 'Alert sent to your ASI:One chat.' : 'Pair ASI:One to get this alert in chat.' }}</span>
+          <div class="ae-row">
+            <button class="ae-btn" type="button" @click="silence">Silence alarm</button>
+          </div>
+        </div>
         <div class="stage-foot">
           <template v-if="draft && !drag && draft.w">
             <input v-model="label" type="text" maxlength="60" placeholder="Name it (e.g. my silver Civic)" aria-label="Car name" />
             <button class="ae-btn primary" type="button" :disabled="busy" @click="watchIt">{{ busy ? 'Starting…' : 'Watch this car' }}</button>
             <button class="ae-btn" type="button" @click="draft = null">Cancel</button>
+          </template>
+          <template v-else-if="sim">
+            <span class="ae-muted" style="flex: 1">AutoEye is checking the {{ watches.find((w) => w.id === sim.watchId)?.label || 'car' }} every second.</span>
+            <button class="ae-btn" type="button" :disabled="busy" @click="simulate">Replay</button>
+            <button class="ae-btn" type="button" @click="endSim">Back to live</button>
+          </template>
+          <template v-else-if="scenarioHere">
+            <span class="ae-muted" style="flex: 1">Click a parked car, or drag a box around it.</span>
+            <button class="ae-btn danger" type="button" :disabled="busy" @click="simulate">▶ Simulate a break-in</button>
           </template>
           <span v-else class="ae-muted">Click a parked car, or drag a box around it. The picture updates every few minutes; AutoEye checks every {{ pollSeconds }} s.</span>
         </div>
@@ -434,7 +565,23 @@ onBeforeUnmount(() => {
 .live { color: #ef4444; font-size: 11px; font-weight: 700; letter-spacing: 0.4px; }
 .frame-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .frame { position: relative; display: inline-block; cursor: crosshair; touch-action: none; user-select: none; line-height: 0; }
-.frame img { display: block; max-width: 100%; max-height: calc(100vh - 170px); border-radius: 8px; }
+.frame img, .frame video { display: block; max-width: 100%; max-height: calc(100vh - 170px); border-radius: 8px; }
+.simtag { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.6); border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
+.zoom { position: absolute; right: 22px; bottom: 64px; width: 34%; margin: 0; z-index: 5; background: #000; border: 2px solid #22c55e; border-radius: 8px; overflow: hidden; }
+.zoom.hot { border-color: #ef4444; }
+.zoom-box { position: relative; overflow: hidden; width: 100%; }
+.zoom-box video { position: absolute; max-width: none; max-height: none; border-radius: 0; }
+.zoom figcaption { font-size: 11px; color: #e8edf5; padding: 3px 8px; background: rgba(0, 0, 0, 0.7); }
+.simtag.big { font-size: 11px; padding: 2px 8px; }
+.ae-btn.danger { background: #b91c1c; border-color: #ef4444; color: #fff; }
+.alarm {
+  position: absolute; left: 50%; top: 70px; transform: translateX(-50%); z-index: 6; display: flex; flex-direction: column; gap: 6px; align-items: center;
+  background: rgba(127, 29, 29, 0.95); border: 2px solid #ef4444; border-radius: 12px; padding: 16px 22px; color: #fff; text-align: center;
+  box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); animation: pulse 1s infinite;
+}
+.alarm strong { font-size: 22px; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); } 70% { box-shadow: 0 0 0 24px rgba(239, 68, 68, 0); } 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
+@media (prefers-reduced-motion: reduce) { .alarm { animation: none; } }
 .box { position: absolute; border: 2px solid #22c55e; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; }
 .box span {
   position: absolute; left: -2px; bottom: 100%; margin-bottom: 3px; white-space: nowrap; font: 600 11px/1.4 system-ui, sans-serif;

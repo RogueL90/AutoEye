@@ -26,6 +26,17 @@ def jpeg(img):
     return cv2.imencode(".jpg", img)[1].tobytes()
 
 
+def test_disturbance_sees_someone_at_the_car_but_not_jitter_or_light():
+    ref = scene()
+    thief = scene()
+    cv2.rectangle(thief, (178, 92), (192, 132), (20, 20, 20), -1)
+    assert carwatch.match(ref, thief, ROI) >= carwatch.GONE  # the car is still there...
+    assert carwatch.is_disturbed(ref, thief, ROI)  # ...but someone is at it
+    assert not carwatch.is_disturbed(ref, scene(), ROI)
+    assert not carwatch.is_disturbed(ref, scene(shift=3), ROI)
+    assert not carwatch.is_disturbed(ref, cv2.convertScaleAbs(scene(), alpha=1.3, beta=30), ROI)
+
+
 def test_match_finds_the_car_and_notices_it_leaving():
     ref = scene()
     assert carwatch.match(ref, scene(), ROI) > 0.9
@@ -89,3 +100,49 @@ def test_offline_camera_and_bad_box(signed_in, monkeypatch):
     assert r.status_code == 503 and r.json()["error"]["code"] == "camera_offline"
     bad = {**BODY, "roi": [0.9, 0.9, 0.3, 0.3]}
     assert signed_in.post("/ae/v1/car-watches", json=bad, headers={"Idempotency-Key": "cw-bad"}).status_code == 422
+
+
+def test_simulated_break_in_alerts_and_never_polls_the_live_camera(signed_in, monkeypatch, tmp_path):
+    import json
+
+    from autoeye.platform import carsim
+
+    folder = tmp_path / "test-break-in"
+    folder.mkdir()
+    (folder / "a.jpg").write_bytes(jpeg(scene()))
+    thief = scene()
+    cv2.rectangle(thief, (178, 92), (192, 132), (20, 20, 20), -1)  # someone standing at the car
+    (folder / "b.jpg").write_bytes(jpeg(thief))
+    (folder / "clip.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    (folder / "manifest.json").write_text(json.dumps({
+        "title": "Test break-in", "camera_id": "cam-1", "camera_name": "Test St", "label": "Red SUV",
+        "lat": -33.88, "lon": 151.22, "roi": ROI, "duration_s": 1, "clip": "clip.mp4",
+        "frames": [{"file": "a.jpg", "at_s": 0}, {"file": "b.jpg", "at_s": 0.001}],
+    }))
+    monkeypatch.setattr(carsim, "ROOT", tmp_path)
+    monkeypatch.setattr(carsim, "TICK_S", 3600)  # drive the checks by hand
+    carsim.scenario.cache_clear()
+
+    async def live_camera(camera_id):
+        raise AssertionError("a simulated watch must not poll the live camera")
+
+    monkeypatch.setattr(carwatch, "fetch_frame", live_camera)
+    assert [s["name"] for s in signed_in.get("/ae/v1/car-watches/simulations").json()["items"]] == ["test-break-in"]
+    r = signed_in.post("/ae/v1/car-watches/simulations/test-break-in/start", headers={"Idempotency-Key": "sim-1"})
+    assert r.status_code == 201, r.text
+    w = r.json()["watch"]
+    assert w["sim"] == "test-break-in" and w["state"] == "watching"
+    assert signed_in.get("/ae/v1/car-watches/simulations/test-break-in/clip").headers["content-type"] == "video/mp4"
+
+    def check(n):
+        return signed_in.post(f"/ae/v1/car-watches/{w['id']}/check", headers={"Idempotency-Key": f"simchk-{n}"}).json()
+
+    assert check(1)["misses"] == 1
+    assert check(2)["state"] == "moved"
+    with db.read() as rd:
+        alert = rd.execute("SELECT kind, message FROM alerts WHERE watch_id=?", (w["id"],)).fetchone()
+    assert alert["kind"] == "car_break_in" and "Red SUV" in alert["message"] and "simulation" in alert["message"]
+    import asyncio
+
+    assert asyncio.run(carwatch.check_due()) == 0  # the sweeper skips simulated watches
+    carsim.scenario.cache_clear()

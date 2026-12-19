@@ -26,7 +26,8 @@ TITLES = {
     "departure": "Possible departure", "movement": "Car movement", "interaction": "Possible interaction",
     "impact": "Possible impact", "glass_change": "Possible glass change", "obstruction": "Camera view blocked",
     "outage": "Camera outage", "restored": "Camera restored", "recording_failed": "Recording problem",
-    "sighting": "Possible sighting", "car_moved": "Your car may have moved", "case_changed": "Case update", "test": "AutoEye test alert",
+    "sighting": "Possible sighting", "car_moved": "Your car may have moved",
+    "car_break_in": "🚨 Possible break-in at your car", "case_changed": "Case update", "test": "AutoEye test alert",
 }
 
 
@@ -74,6 +75,13 @@ def render(tx, owner_id: str, intent: dict) -> str:
     if kind == "test":
         return (f"**{title} · synthetic**\n\nThis is a paired delivery test sent at {when}. "
                 "Nothing real is being monitored.")
+    if kind == "car_break_in":
+        car = intent.get("label") or "the car you marked"
+        sim = " *(simulation: AI-generated footage)*" if intent.get("simulated") else ""
+        return (f"### {title}{sim}\nAt {when}, camera **{intent.get('camera') or 'your camera'}** saw someone at "
+                f"**{car}** and the car no longer looks the way it did. Someone may be breaking in.\n\n"
+                "Open **Parking Guard** in AutoEye to see the pictures. If it is not you, call the police "
+                "(000 in Australia, 911 in the US). Reply **latest alerts** for more.")
     if kind == "car_moved":
         car = intent.get("label") or "the car you marked"
         return (f"### {title}\nAt {when}, {car} no longer matches what camera **{intent.get('camera') or 'your camera'}** "
