@@ -12,6 +12,8 @@ const job = ref(),
   record = ref(),
   confirmed = ref(false),
   busy = ref(false),
+  shieldBusy = ref(false),
+  shieldResult = ref(null),
   message = ref('')
 const { refresh, error } = useRefresh(async (signal) => {
   const all = await list('/cases/' + store.caseId + '/sightings?state=accepted', signal)
@@ -65,6 +67,23 @@ function resetSelection() {
   confirmed.value = false
   selected.value = []
 }
+async function scrubSummary() {
+  if (!summary.value.trim()) return
+  shieldBusy.value = true
+  shieldResult.value = null
+  try {
+    const res = await request('/marketplace/ask', {
+      method: 'POST',
+      body: { agent_key: 'shield', context: { summary: summary.value }, wait_s: 18 },
+      key: `mkt-shield-${Date.now()}`,
+    })
+    shieldResult.value = res.call
+  } catch (e) {
+    shieldResult.value = { status: 'failed', error: e.message }
+  } finally {
+    shieldBusy.value = false
+  }
+}
 </script>
 <template>
   <section class="ae-recovery">
@@ -101,6 +120,20 @@ function resetSelection() {
             placeholder="Include only what you observed."
           ></textarea>
         </label>
+        <div style="margin: 6px 0 10px">
+          <button
+            type="button"
+            :disabled="shieldBusy || !summary.trim()"
+            @click="scrubSummary"
+          >
+            {{ shieldBusy ? 'Checking PII with PromptShield…' : 'Check PII & safety with PromptShield (@clai74)' }}
+          </button>
+          <div v-if="shieldResult" style="margin-top: 6px; font-size: 12px; opacity: 0.9">
+            <div>PromptShield (@clai74 · Fetch A2A) · {{ shieldResult.status }}</div>
+            <pre v-if="shieldResult.reply_text" style="white-space: pre-wrap; margin: 4px 0 0">{{ shieldResult.reply_text }}</pre>
+            <div v-else-if="shieldResult.error">{{ shieldResult.error }}</div>
+          </div>
+        </div>
         <label
           >Report number (optional)<input type="text" v-model="number" maxlength="180"
         /></label>

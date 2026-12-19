@@ -25,6 +25,7 @@ const pages = {
   recovery: defineAsyncComponent(() => import('./recovery/RecoveryPage.vue')),
   review: defineAsyncComponent(() => import('./recovery/Review.vue')),
   export: defineAsyncComponent(() => import('./recovery/Export.vue')),
+  escalation: defineAsyncComponent(() => import('./components/EscalationPage.vue')),
 };
 const nav = [
   { page: 'home', label: 'Overview', icon: '◎' },
@@ -32,6 +33,7 @@ const nav = [
   { page: 'compare', label: 'Parking', icon: '▦' },
   { page: 'parking', label: 'Parking Guard', icon: '⛨' },
   { page: 'recovery', label: 'Vehicle Recovery', icon: '⌖' },
+  { page: 'escalation', label: 'Police reports', icon: '⚑' },
   { page: 'location', label: 'Where is it?', icon: '➤' },
   { page: 'pairing', label: 'ASI:One', icon: '✉' },
 ];
@@ -60,6 +62,7 @@ async function openLink() {
     else if (target.view === 'upload') store.go('recovery', target);
     else if (target.view === 'photo') store.go('review', target);
     else if (target.view === 'car_watch') store.go('parking', { watch_id: target.watch_id });
+    else if (target.view === 'escalation') store.go('escalation', { escalation_id: target.escalation_id });
     else store.go('home');
   } catch (err) {
     pending.value = null;

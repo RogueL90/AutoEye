@@ -316,6 +316,23 @@ def create_agent(role: Role, responder: Responder | None = None, on_notice=None)
 
         async def on_ack(ctx, sender, msg):
             delivery.ack(str(msg.acknowledged_msg_id))
+    elif role is Role.GEO:
+        from .platform import marketplace
+
+        base_geo = responder or public_responder(role)
+
+        async def responder(ctx, sender, text):  # noqa: F811 - handle A2A partner replies first
+            if marketplace.is_marketplace_sender(sender):
+                marketplace.record_reply(sender, text)
+                return None
+            return await base_geo(ctx, sender, text)
+
+        @agent.on_interval(period=0.5)
+        async def _marketplace_flush(ctx: Context):
+            try:
+                await marketplace.flush(ctx, mode=mode)
+            except Exception:
+                ctx.logger.exception("marketplace A2A flush failed")
     else:
         responder = responder or public_responder(role)
 

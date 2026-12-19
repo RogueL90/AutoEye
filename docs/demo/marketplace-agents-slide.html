@@ -1,0 +1,59 @@
+<!doctype html><html><head><meta charset="utf-8"><title>AutoEye — the 3 marketplace agents we bought</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&family=Inter:wght@400;600&display=swap"><style>body{margin:0;background:#0D1321}section{position:relative;width:1920px;height:1080px;overflow:hidden}aside{display:none}.card{animation:none!important}:root {
+  --ink: #0D1321;
+  --panel: #161F33;
+  --line: #2A3755;
+  --light: #EEF2F8;
+  --soft: #AEBBD2;
+  --accent: #6B9BFF;
+}
+section {
+  padding: 128px 128px 160px;
+  background: var(--ink);
+  color: var(--light);
+  font-family: 'Inter', Arial, sans-serif;
+  box-sizing: border-box;
+}
+.eyebrow { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); }
+.title { margin: 18px 0 0; font-family: 'Space Grotesk', Arial, sans-serif; font-size: 72px; font-weight: 700; line-height: 1.08; color: var(--light); }
+.lede { margin: 18px 0 0; font-size: 28px; line-height: 1.4; color: var(--soft); width: 1500px; }
+.cards { display: flex; gap: 40px; margin-top: 56px; }
+.card { flex: 1; box-sizing: border-box; padding: 40px 40px 36px; background: var(--panel); border: 1px solid var(--line); border-top: 6px solid var(--accent); border-radius: 20px; display: flex; flex-direction: column; }
+.card h3 { margin: 0; font-family: 'Space Grotesk', Arial, sans-serif; font-size: 40px; font-weight: 700; line-height: 1.1; color: var(--light); }
+.card .meta { margin: 14px 0 0; font-size: 24px; font-weight: 600; color: var(--accent); }
+.card .what { margin: 22px 0 26px; font-size: 26px; line-height: 1.42; color: var(--light); }
+.card .where { margin: auto 0 0; padding-top: 22px; border-top: 1px solid var(--line); font-size: 24px; line-height: 1.45; color: var(--soft); }
+.card .where b { color: var(--light); font-weight: 600; }
+.foot { position: absolute; left: 128px; bottom: 64px; width: 1664px; margin: 0; font-size: 24px; color: var(--soft); }
+.foot b { color: var(--light); font-weight: 600; }
+.card { animation: rise 0.5s ease-out both; }
+.card:nth-child(2) { animation-delay: 0.12s; }
+.card:nth-child(3) { animation-delay: 0.24s; }
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+</style></head><body><section id="bought">
+<p class="eyebrow">What we bought · Fetch.ai Agentverse marketplace</p>
+<h2 class="title">3 builders. 3 agents. One AutoEye.</h2>
+<p class="lede">Hosted agents from three different creators, called live over Fetch.ai Agent-to-Agent chat and working alongside our own eight.</p>
+<div class="cards">
+<div class="card">
+<h3>Current Weather Data</h3>
+<p class="meta">by @dbakhru · Free</p>
+<p class="what">Live NOAA METAR weather and visibility near a parking lot, so drivers know whether the cameras can actually see.</p>
+<p class="where"><b>In AutoEye:</b> Parking → “Weather &amp; visibility” · ASI:One “weather”</p>
+</div>
+<div class="card">
+<h3>Transit Scout Agent</h3>
+<p class="meta">by @ctmyers0 · 3 credits</p>
+<p class="what">A 0–10 public-transit access score and walking times from the chosen lot to nearby stops.</p>
+<p class="where"><b>In AutoEye:</b> Parking → “Transit score” · ASI:One “transit”</p>
+</div>
+<div class="card">
+<h3>PromptShield</h3>
+<p class="meta">by @clai74 · 20 credits</p>
+<p class="what">Deterministic PII redaction, secret scrubbing and prompt-injection screening before anything leaves AutoEye.</p>
+<p class="where"><b>In AutoEye:</b> Recovery → police report export · ASI:One “redact”</p>
+</div>
+</div>
+<p class="foot">Dispatched by <b>AutoEye Geo (@autoeye-geo)</b> through its Agentverse mailbox · Fetch.ai Chat Protocol, replies correlated live</p>
+<aside>These are the three marketplace agents we bought, each from a different builder. AutoEye Geo calls them live over Fetch.ai agent-to-agent chat: weather and transit when you pick a parking spot, PromptShield before a police report leaves the app.</aside>
+</section>
+</body></html>

@@ -60,9 +60,13 @@ def create_app() -> FastAPI:
 
     from .platform.routes import router as platform_router
     from .platform.carwatch_routes import router as carwatch_router
+    from .platform.escalation_routes import router as escalation_router
+    from .platform.marketplace_routes import router as marketplace_router
 
     app.include_router(platform_router, prefix=PREFIX)
     app.include_router(carwatch_router, prefix=PREFIX)
+    app.include_router(escalation_router, prefix=PREFIX)
+    app.include_router(marketplace_router, prefix=PREFIX)
     try:
         from .platform.asi_routes import router as asi_router
 

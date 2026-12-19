@@ -11,7 +11,7 @@ import re
 from ..core import db
 from ..core.errors import ApiError
 from ..core.util import dumps, iso, later, loads, uid
-from . import delivery, links, pairing
+from . import delivery, links, marketplace, pairing
 from .notification import notification_public_demo
 
 log = logging.getLogger("autoeye.chat")
@@ -30,7 +30,11 @@ INTENTS = [
     ("pause", r"^\s*pause\b"),
     ("resume", r"^\s*resume\b"),
     ("close_case", r"\bclose (the )?case\b"),
+    ("escalate", r"\bescalate\b|\breport\b.*\bpolice\b|\bsend\b.*\bpolice\b|\bpolice (packet|escalation|report)\b"),
     ("prepare_report", r"\b(prepare|build|make) (a |the )?(police )?report\b"),
+    ("weather", r"\bweather\b|\bmetar\b|\bvisibility\b|\bforecast\b"),
+    ("transit", r"\btransit\b|\bsubway\b|\bbus\b|\bmetro\b|\btrain\b"),
+    ("redact", r"\b(redact|sanitize|scrub|pii|promptshield)\b"),
     ("parking", r"\bpark(ing)?\b|\bwhere should i\b|\bwhich lot\b"),
     ("recovery", r"^\s*recovery\s*$"),
     ("help", r"^\s*(hi|hello|hey|help|menu|start|\?)\W*$"),
@@ -60,6 +64,16 @@ async def respond(ctx, sender: str, text: str):
     if binding is None:
         return Reply(notification_public_demo(text))
     pairing.touch_session(binding["id"], sender, session)
+    intent = classify(text)
+    if intent in ("weather", "transit", "redact"):
+        try:
+            reply = await _marketplace_chat(binding, intent, text)
+        except ApiError as err:
+            reply = f"I couldn't reach that partner agent yet: {err.message}"
+        except Exception:
+            log.exception("marketplace chat action failed")
+            reply = "Partner agent check failed right now. Try again in a moment."
+        return Reply(reply, end_session=False)
     try:
         reply = private(binding, text)
     except ApiError as err:
@@ -115,18 +129,42 @@ def private(binding: dict, text: str) -> str:
         return _review(owner, "accepted" if intent == "relevant" else "dismissed")
     if intent in ("pause", "resume", "close_case"):
         return _case_action(owner, intent, text)
-    if intent == "prepare_report":
-        return "Report preparation opens on the dashboard after you review leads. " + _show_map(binding)
+    if intent in ("escalate", "prepare_report"):
+        return _escalate(binding)
     if draft is not None:
         return _add_to_draft(draft, text)
     return _menu()
 
 
 def _menu() -> str:
-    return ("**AutoEye (paired)**\n\n- **parking**: compare nearby lots\n- **latest alerts** / **what happened**\n"
-            "- **show map**\n- **this was me** / **start recovery**\n- **relevant** / **dismiss** a sighting\n"
+    return ("**AutoEye (paired)**\n\n- **parking**: compare nearby lots\n- **weather** / **transit**: check partner agents near your lot\n"
+            "- **redact <note>**: scrub PII & secrets via PromptShield\n- **latest alerts** / **what happened**\n"
+            "- **show map**\n- **this was me** / **start recovery**\n"
+            "- **escalate to police**: prepare a reviewed police evidence packet\n"
+            "- **relevant** / **dismiss** a sighting\n"
             "- **pause** / **resume** / **close case**\n\nLive alerts arrive here. If one seems missing, "
             "ask for **latest alerts** at any time.")
+
+
+async def _marketplace_chat(binding: dict, intent: str, text: str) -> str:
+    from ..parking import service
+
+    key = "shield" if intent == "redact" else intent
+    if key == "weather":
+        ctx = {"lat": service.VENUE[0], "lon": service.VENUE[1]}
+        prompt = text if any(ch.isdigit() for ch in text) or " in " in text.lower() else None
+    elif key == "transit":
+        ctx = {"address": "Oxford St, Darlinghurst NSW, Australia"}
+        prompt = text if len(text.split()) > 3 else None
+    else:
+        cleaned = re.sub(r"^\s*(redact|sanitize|scrub|pii|promptshield)\s*:?\s*", "", text, flags=re.I).strip()
+        ctx = {"text": cleaned} if cleaned else {}
+        prompt = None
+    call = await marketplace.ask_and_wait(binding["owner_id"], key, prompt=prompt, context=ctx, wait_s=15.0)
+    header = f"**{call['agent_name']}** (by @{call['creator']} · Fetch.ai A2A)"
+    if call["status"] == "replied" and call["reply_text"]:
+        return f"{header}\n\n{call['reply_text']}"
+    return f"{header}\n\nStatus: {call['status']}. {call.get('error') or 'Check the AutoEye dashboard for the response.'}"
 
 
 def _latest(owner) -> str:
@@ -286,6 +324,57 @@ def _review(owner, state) -> str:
                              f"chat:{ctx['id']}:{state}")
     return "Marked **relevant**. The search will prioritise around it." if state == "accepted" else \
         "Dismissed. It won't be used as a lead."
+
+
+def _escalate(binding) -> str:
+    from . import escalation
+    from .escalation_routes import EscalationCreate
+
+    owner = binding["owner_id"]
+    ctx = delivery.latest_context(
+        owner,
+        {"car_break_in", "car_moved", "car_ai_review", "departure", "interaction", "impact", "glass_change",
+         "movement", "sighting", "police_escalation"},
+    )
+    if ctx is None:
+        link = _link(binding, {"view": "escalation"})
+        return (
+            "No recent break-in or clip alert found yet. Open **Police Escalation** in AutoEye to review past "
+            f"packets or escalate a watched car: {link}\n\n"
+            "If a crime is in progress right now, call emergency services (000 in Australia, 911 in the US)."
+        )
+    if ctx["kind"] == "police_escalation":
+        esc = escalation.get(owner, ctx["ref_id"])
+    else:
+        source_type, source_id = None, None
+        if ctx["kind"] in delivery.CAR_KINDS and ctx["watch_id"]:
+            source_type, source_id = "car_watch", ctx["watch_id"]
+        elif ctx["sighting_id"]:
+            source_type, source_id = "sighting", ctx["sighting_id"]
+        elif ctx["incident_id"]:
+            source_type, source_id = "incident", ctx["incident_id"]
+        if not source_type:
+            link = _link(binding, {"view": "escalation"})
+            return f"Open **Police Escalation** in AutoEye to prepare a reviewed evidence packet: {link}"
+        existing = [
+            e for e in escalation.list_for(owner)
+            if e["source_type"] == source_type and e["source_id"] == source_id
+        ]
+        if existing:
+            esc = existing[0]
+        else:
+            esc = escalation.create_escalation(owner, EscalationCreate(source_type=source_type, source_id=source_id))
+    jur = esc["jurisdiction"]
+    link = _link(binding, {"view": "escalation", "escalation_id": esc["id"]})
+    sim = " *(demo simulation — do not submit to real police)*" if esc["simulated"] else ""
+    return (
+        f"**Police escalation draft ready for your review{sim}**\n"
+        f"- Incident: {esc['incident_label']}\n"
+        f"- Camera: {esc['camera_name'] or esc['camera_id'] or 'Unknown'}\n"
+        f"- Jurisdiction: {jur['name']} (emergency: **{jur['emergency']}**, non-emergency: {jur['non_emergency']})\n\n"
+        f"AutoEye never contacts police automatically. Review the clip, confirm your statement, and download the "
+        f"evidence ZIP in AutoEye: {link}"
+    )
 
 
 def _case_action(owner, intent, text) -> str:

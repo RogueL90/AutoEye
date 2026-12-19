@@ -11,6 +11,8 @@ const data = ref(null);
 const error = ref(null);
 const loading = ref(false);
 const selected = ref(null);
+const partnerBusy = ref(null);
+const partnerResults = ref({});
 let offPick = null;
 
 const items = computed(() => data.value?.items || []);
@@ -89,6 +91,28 @@ function pick(item) {
   store.focus(item.lot.point, { height: 350 });
 }
 
+async function askLotPartner(agentKey) {
+  const item = chosen.value;
+  if (!item) return;
+  partnerBusy.value = agentKey;
+  try {
+    const context =
+      agentKey === 'weather'
+        ? { lat: item.lot.point.lat, lon: item.lot.point.lon, city: VENUE.city }
+        : { lot_name: item.lot.name, city: VENUE.city };
+    const res = await request('marketplace/ask', {
+      method: 'POST',
+      body: { agent_key: agentKey, context, wait_s: 18 },
+      key: `mkt-lot-${agentKey}-${item.lot.id}-${Date.now()}`,
+    });
+    partnerResults.value = { ...partnerResults.value, [agentKey]: res.call };
+  } catch (err) {
+    partnerResults.value = { ...partnerResults.value, [agentKey]: { status: 'failed', error: err.message } };
+  } finally {
+    partnerBusy.value = null;
+  }
+}
+
 onMounted(() => {
   load();
   timer = setInterval(() => (tick.value = Date.now()), 30000);
@@ -149,6 +173,29 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="best" class="ae-muted">Report counts are context, not a prediction. Camera coverage is from the AutoEye camera map.</p>
     <button v-if="chosen" class="ae-btn primary" type="button" @click="watchHere">Watch my car at {{ chosen.lot.name }}</button>
+
+    <div v-if="chosen" class="ae-card" style="margin-top: 12px">
+      <strong>Partner agent insights for {{ chosen.lot.name }}</strong>
+      <div class="ae-muted" style="margin: 2px 0 8px">Live Fetch.ai A2A calls to community marketplace agents</div>
+      <div class="ae-row" style="gap: 8px">
+        <button class="ae-btn" type="button" :disabled="partnerBusy === 'weather'" @click="askLotPartner('weather')">
+          {{ partnerBusy === 'weather' ? 'Checking…' : 'Weather & visibility (@dbakhru)' }}
+        </button>
+        <button class="ae-btn" type="button" :disabled="partnerBusy === 'transit'" @click="askLotPartner('transit')">
+          {{ partnerBusy === 'transit' ? 'Checking…' : 'Transit score (@ctmyers0)' }}
+        </button>
+      </div>
+      <div v-if="partnerResults.weather" class="ae-partner-box">
+        <div class="ae-muted">Current Weather Data (@dbakhru) · {{ partnerResults.weather.status }}</div>
+        <pre v-if="partnerResults.weather.reply_text">{{ partnerResults.weather.reply_text }}</pre>
+        <span v-else class="ae-muted">{{ partnerResults.weather.error || 'Waiting for reply…' }}</span>
+      </div>
+      <div v-if="partnerResults.transit" class="ae-partner-box">
+        <div class="ae-muted">Transit Scout Agent (@ctmyers0) · {{ partnerResults.transit.status }}</div>
+        <pre v-if="partnerResults.transit.reply_text">{{ partnerResults.transit.reply_text }}</pre>
+        <span v-else class="ae-muted">{{ partnerResults.transit.error || 'Waiting for reply…' }}</span>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -158,6 +205,8 @@ onBeforeUnmount(() => {
 .thumb img { width: 100%; display: block; border-radius: 6px; aspect-ratio: 16 / 9; object-fit: cover; background: #000; }
 .thumb figcaption { position: absolute; left: 6px; bottom: 6px; font-size: 11px; background: rgba(0, 0, 0, 0.6); padding: 1px 6px; border-radius: 4px; color: #e8edf5; }
 .live { color: #ef4444; font-weight: 700; }
+.ae-partner-box { margin-top: 8px; padding: 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); font-size: 12px; }
+.ae-partner-box pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; max-height: 150px; overflow: auto; }
 .ae-lot.sel { border-color: #3b82f6; }
 .ae-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 8px 0; text-align: center; }
 .ae-stats b { display: block; font-size: 15px; }

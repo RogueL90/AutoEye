@@ -145,6 +145,12 @@ function locate() {
         <p role="status">{{ notice }}</p>
       </template>
       <p v-else>Location unavailable</p>
+      <button
+        type="button"
+        @click="store.go('escalation', { create_source_type: 'sighting', create_source_id: item.id })"
+      >
+        Escalate clip to police
+      </button>
     </template>
   </section>
 </template>

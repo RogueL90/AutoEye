@@ -12,6 +12,7 @@ from ..core import auth, db, events, jobs, media
 from ..core.auth import Owner
 from ..core.errors import ApiError
 from ..core.util import now, parse_iso, sha256_hex
+from . import marketplace
 
 router = APIRouter()
 
@@ -79,7 +80,8 @@ def status(who: Owner = Depends(auth.owner)):
         "owner_https": bool(config.get("AE_OWNER_HTTPS_ORIGIN")),
     }
     return {"mode": config.get("AE_MODE", "replay"), "agents": agents, "providers": providers,
-            "free_bytes": _free_bytes(), "features": features}
+            "free_bytes": _free_bytes(), "features": features,
+            "marketplace_agents": marketplace.status_summary()}
 
 
 # ── events (SSE) ────────────────────────────────────────────────────────────

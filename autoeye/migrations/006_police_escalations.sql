@@ -1,0 +1,38 @@
+-- A · Owner-reviewed police escalation packets for clips and incidents (break-ins, theft, sightings).
+CREATE TABLE police_escalations (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+  source_type TEXT NOT NULL CHECK (source_type IN ('car_watch','incident','sighting')),
+  source_id TEXT NOT NULL,
+  watch_id TEXT,
+  case_id TEXT,
+  incident_kind TEXT NOT NULL CHECK (incident_kind IN ('break_in','vehicle_theft','attempted_break_in','vandalism','suspicious_activity')),
+  camera_id TEXT,
+  camera_name TEXT,
+  lat REAL,
+  lon REAL,
+  observed_at TEXT,
+  time_basis TEXT NOT NULL DEFAULT 'unknown',
+  vehicle_label TEXT,
+  vehicle_details TEXT,
+  plate TEXT,
+  owner_statement TEXT NOT NULL DEFAULT '',
+  ai_summary TEXT,
+  ai_flags_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(ai_flags_json)),
+  simulated INTEGER NOT NULL DEFAULT 0 CHECK (simulated IN (0,1)),
+  privacy_blur_background INTEGER NOT NULL DEFAULT 1 CHECK (privacy_blur_background IN (0,1)),
+  roi_json TEXT CHECK (roi_json IS NULL OR json_valid(roi_json)),
+  jurisdiction_code TEXT NOT NULL DEFAULT 'general',
+  state TEXT NOT NULL CHECK (state IN ('draft','ready','submitted','withdrawn')),
+  owner_confirmed_at TEXT,
+  police_report_number TEXT,
+  submitted_at TEXT,
+  packet_sha256 TEXT,
+  packet_bytes INTEGER,
+  media_manifest_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(media_manifest_json)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX police_escalations_owner ON police_escalations(owner_id, created_at);
+CREATE INDEX police_escalations_source ON police_escalations(owner_id, source_type, source_id);

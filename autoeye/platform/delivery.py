@@ -28,7 +28,8 @@ TITLES = {
     "outage": "Camera outage", "restored": "Camera restored", "recording_failed": "Recording problem",
     "sighting": "Possible sighting", "car_moved": "Your car may have moved",
     "car_break_in": "🚨 Possible break-in at your car",
-    "car_ai_review": "🤖 AI review of your car alert", "case_changed": "Case update", "test": "AutoEye test alert",
+    "car_ai_review": "🤖 AI review of your car alert", "case_changed": "Case update",
+    "police_escalation": "Police evidence packet ready", "test": "AutoEye test alert",
 }
 
 
@@ -96,7 +97,16 @@ def render(tx, owner_id: str, intent: dict) -> str:
         return (f"### {title}{sim}\nAt {when}, camera **{intent.get('camera') or 'your camera'}** saw someone at "
                 f"**{car}** and the car no longer looks the way it did. Someone may be breaking in.\n\n"
                 "If it is not you, call the police "
-                "(000 in Australia, 911 in the US). Reply **latest alerts** for more.")
+                "(000 in Australia, 911 in the US). Reply **escalate to police** to prepare a reviewed evidence "
+                "packet, or **latest alerts** for more.")
+    if kind == "police_escalation":
+        car = intent.get("label") or "your vehicle"
+        sim = " *(simulation: demo footage only — do not submit to real police)*" if intent.get("simulated") else ""
+        jur = intent.get("jurisdiction_name") or "your local police department"
+        return (f"### {title}{sim}\nYour reviewed police evidence packet for **{car}** at "
+                f"**{intent.get('camera') or 'the recorded camera'}** ({when}) is ready to download.\n\n"
+                f"AutoEye does not file police reports automatically. Download the ZIP and submit it to **{jur}** "
+                "using the reporting instructions in AutoEye.")
     if kind == "car_moved":
         car = intent.get("label") or "the car you marked"
         return (f"### {title}\nAt {when}, {car} no longer matches what camera **{intent.get('camera') or 'your camera'}** "
@@ -181,6 +191,12 @@ def stage_alert(tx, owner_id: str, intent: dict) -> dict:
                                     tx=tx, ttl_seconds=3600)
             if link:
                 body = f"{message}\n\n**Watch it in AutoEye:** {link}"
+        elif intent["kind"] == "police_escalation" and intent.get("escalation_id"):
+            link = links.issue_link(owner_id, b["id"],
+                                    {"view": "escalation", "escalation_id": intent["escalation_id"]},
+                                    tx=tx, ttl_seconds=3600)
+            if link:
+                body = f"{message}\n\n**Open police packet in AutoEye:** {link}"
         tx.execute(
             "INSERT OR IGNORE INTO asi_outbox(id, owner_id, binding_id, alert_id, effect_key, body, next_at, msg_id, "
             "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",

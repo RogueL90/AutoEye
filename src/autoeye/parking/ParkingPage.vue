@@ -395,6 +395,12 @@ async function stopWatch(w) {
   }
 }
 
+function escalateWatch(watchId) {
+  if (!watchId) return;
+  silence();
+  store.go('escalation', { create_source_type: 'car_watch', create_source_id: watchId });
+}
+
 function onKey(e) {
   if (e.key === 'Escape') draft.value = null;
 }
@@ -473,6 +479,14 @@ onBeforeUnmount(() => {
         <div class="ae-row">
           <button class="ae-btn" type="button" @click="openWatch(w)">View camera</button>
           <button class="ae-btn" type="button" @click="checkNow(w)">Check now</button>
+          <button
+            class="ae-btn"
+            :class="{ danger: w.state === 'moved' }"
+            type="button"
+            @click="escalateWatch(w.id)"
+          >
+            Escalate to police
+          </button>
           <button class="ae-btn" type="button" @click="stopWatch(w)">Stop</button>
         </div>
       </div>
@@ -544,6 +558,9 @@ onBeforeUnmount(() => {
           <span v-else-if="aiOn" class="small">AI is reviewing the pictures…</span>
           <span class="small">{{ paired ? 'Alert sent to your ASI:One chat.' : 'Pair ASI:One to get this alert in chat.' }}</span>
           <div class="ae-row">
+            <button v-if="sim?.watchId" class="ae-btn primary" type="button" @click="escalateWatch(sim.watchId)">
+              ⚑ Escalate clip to police
+            </button>
             <button class="ae-btn" type="button" @click="silence">{{ alarm.at ? 'Close' : 'Silence alarm' }}</button>
           </div>
         </div>

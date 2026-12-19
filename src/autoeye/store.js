@@ -6,7 +6,7 @@ import { defineStore } from 'pinia';
 import * as map from './map.js';
 import { request, setCsrf, subscribe } from './client.js';
 
-const PAGES = ['home', 'cameras', 'parking', 'replay', 'recorder', 'recovery', 'review', 'export', 'compare', 'location', 'pairing'];
+const PAGES = ['home', 'cameras', 'parking', 'replay', 'recorder', 'recovery', 'review', 'export', 'escalation', 'compare', 'location', 'pairing'];
 const eventListeners = new Map();
 
 export const useAutoEye = defineStore('autoeye', {
@@ -20,6 +20,7 @@ export const useAutoEye = defineStore('autoeye', {
     incidentId: null,
     caseId: null,
     sightingId: null,
+    escalationId: null,
     draftId: null,
     draftVersion: null,
     localWorkspace: false,
@@ -88,7 +89,7 @@ export const useAutoEye = defineStore('autoeye', {
       if (!PAGES.includes(page)) throw new Error(`unknown AutoEye page ${page}`);
       this.page = page;
       this.params = params;
-      const keys = { watch_id: 'watchId', incident_id: 'incidentId', case_id: 'caseId', sighting_id: 'sightingId', draft_id: 'draftId', draft_version: 'draftVersion' };
+      const keys = { watch_id: 'watchId', incident_id: 'incidentId', case_id: 'caseId', sighting_id: 'sightingId', escalation_id: 'escalationId', draft_id: 'draftId', draft_version: 'draftVersion' };
       for (const [snake, camel] of Object.entries(keys)) {
         if (camel in params) this[camel] = params[camel];
         else if (snake in params) this[camel] = params[snake];

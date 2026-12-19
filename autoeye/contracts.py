@@ -227,12 +227,13 @@ class Binding(Open):
 
 
 class OpenTarget(Open):
-    view: Literal["compare", "pin", "replay", "observation", "photo", "upload", "export", "car_watch"]
+    view: Literal["compare", "pin", "replay", "observation", "photo", "upload", "export", "car_watch", "escalation"]
     lot_id: str | None = None
     watch_id: str | None = None
     incident_id: str | None = None
     case_id: str | None = None
     sighting_id: str | None = None
+    escalation_id: str | None = None
     draft_id: str | None = None
     media_id: str | None = None
     offset_ms: int | None = None

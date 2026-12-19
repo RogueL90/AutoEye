@@ -154,6 +154,9 @@ async function flag(event) {
   await seek(event.start_ms);
   video.value?.play().catch(() => {});
 }
+function escalateIncident(event) {
+  store.go('escalation', { create_source_type: 'incident', create_source_id: event.id });
+}
 async function stop() {
   try {
     await host.request(`/watches/${id.value}/stop`, {
@@ -280,12 +283,17 @@ onBeforeUnmount(() => {
       ></button
     ></div>
     <div class="ae-markers"
-      ><button
-        v-for="event in timeline?.incidents || []"
-        :key="event.id"
-        @click="flag(event)"
-        >{{ formatDuration(event.start_ms) }} · {{ event.kind
-        }}{{ event.state === 'dismissed' ? ' · dismissed' : '' }}</button
+      ><span v-for="event in timeline?.incidents || []" :key="event.id" class="ae-marker-group"
+        ><button @click="flag(event)"
+          >{{ formatDuration(event.start_ms) }} · {{ event.kind
+          }}{{ event.state === 'dismissed' ? ' · dismissed' : '' }}</button
+        ><button
+          v-if="event.state !== 'dismissed'"
+          type="button"
+          class="ae-escalate-btn"
+          @click="escalateIncident(event)"
+          >Escalate to police</button
+        ></span
       ></div
     >
     <p v-if="error" role="status" class="ae-error"
@@ -404,8 +412,17 @@ onBeforeUnmount(() => {
   gap: 8px;
   margin: 18px 0;
 }
+.ae-marker-group {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
 .ae-markers button {
   font-size: 10px;
   padding: 7px;
+}
+.ae-escalate-btn {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
 }
 </style>
