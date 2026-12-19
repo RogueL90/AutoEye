@@ -33,9 +33,13 @@ def chat_protocol(role):
         seen[key] = True
         if len(seen) > 1024:
             seen.popitem(last=False)
-        text = " ".join(item.text for item in msg.content if isinstance(item, TextContent))
+        text = " ".join(
+            item.text for item in msg.content if isinstance(item, TextContent)
+        )
         reply = await public_demo(role, text)
-        await ctx.send(sender, ChatMessage(content=[TextContent(text=reply), EndSessionContent()]))
+        await ctx.send(
+            sender, ChatMessage(content=[TextContent(text=reply), EndSessionContent()])
+        )
 
     @protocol.on_message(ChatAcknowledgement)
     async def acknowledged(ctx, sender, msg):
@@ -49,7 +53,9 @@ def private_seed(role):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     (path.parent / ".gitignore").write_text("*\n")
     try:
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        with os.fdopen(
+            os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
+        ) as f:
             f.write(secrets.token_urlsafe(48))
     except FileExistsError:
         pass
@@ -83,7 +89,11 @@ class Inbox:
 
     async def read(self, model, sender, session):
         got, digest, raw, context = await asyncio.wait_for(self.messages.get(), 3)
-        assert got == sender and session == context and digest == Model.build_schema_digest(model)
+        assert (
+            got == sender
+            and session == context
+            and digest == Model.build_schema_digest(model)
+        )
         return model.model_validate_json(raw)
 
 

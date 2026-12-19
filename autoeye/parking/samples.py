@@ -17,13 +17,20 @@ PORTS = {"coverage": 8203, "camera": 8202, "guard": 8204}
 
 
 def coverage_sample(text):
-    if not re.search(r"\b(lots?|reports?|theft|coverage|spaces?|visible|west|east)\b", text):
+    if not re.search(
+        r"\b(lots?|reports?|theft|coverage|spaces?|visible|west|east)\b", text
+    ):
         return None
     days = 30 if re.search(r"\b30\b", text) else 90
     fixture = ROOT / "fixtures/parking"
     settings = json.loads((fixture / "sources.json").read_text())
     reports = json.loads((fixture / "reports.json").read_text())
-    visible = {v["space_id"] for camera in settings["cameras"] for v in camera["views"] if v["visible"]}
+    visible = {
+        v["space_id"]
+        for camera in settings["cameras"]
+        for v in camera["views"]
+        if v["visible"]
+    }
     lines = []
     for lot in settings["lots"]:
         seen = visible.intersection(lot["spaces_m"])
@@ -32,7 +39,10 @@ def coverage_sample(text):
                 r["incident_id"]
                 for r in reports
                 if 0 < r["days_ago"] <= days
-                and distance(lot["point"], {"lat": r["latitude"], "lon": r["longitude"]}) <= 250
+                and distance(
+                    lot["point"], {"lat": r["latitude"], "lon": r["longitude"]}
+                )
+                <= 250
             }
         )
         lines.append(
@@ -63,7 +73,9 @@ def camera_sample(text):
 
 
 def guard_sample(text):
-    if not re.search(r"block|camera|occlud|departure|leav|parked|movement|obstruct", text):
+    if not re.search(
+        r"block|camera|occlud|departure|leav|parked|movement|obstruct", text
+    ):
         return None
 
     def sequence(block):
@@ -94,7 +106,9 @@ async def public_demo(role, text):
         return "Unknown parking role."
     reply = None
     if isinstance(text, str) and 0 < len(text) <= 512:
-        reply = {"coverage": coverage_sample, "camera": camera_sample, "guard": guard_sample}[role](
-            text.casefold()
-        )
+        reply = {
+            "coverage": coverage_sample,
+            "camera": camera_sample,
+            "guard": guard_sample,
+        }[role](text.casefold())
     return reply or f"Try this synthetic example. {EXAMPLES[role]}"

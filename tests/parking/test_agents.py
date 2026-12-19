@@ -29,11 +29,16 @@ def test_real_sdk_local_chat_and_restart(tmp_path, monkeypatch):
 
     def run():
         return json.loads(
-            subprocess.check_output([sys.executable, "-m", "autoeye.parking.local_agents"], timeout=35)
+            subprocess.check_output(
+                [sys.executable, "-m", "autoeye.parking.local_agents"], timeout=35
+            )
         )
 
     first = run()
-    assert set(first) == set(EXAMPLES) and len({item["address"] for item in first.values()}) == 3
+    assert (
+        set(first) == set(EXAMPLES)
+        and len({item["address"] for item in first.values()}) == 3
+    )
     assert first == run()
     assert "11 reports" in first["coverage"]["observed_result"]
     assert "no 11 AM" in first["camera"]["observed_result"]

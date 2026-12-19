@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autoeye-clip-to-timeline"
+version = "0.1.0"
+description = "Local video thumbnails and an index that preserves original offsets and unknown clocks"
+requires-python = ">=3.11"
+license = "MIT"
+
+[project.scripts]
+clip-to-timeline = "clip_timeline.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["clip_timeline*"]

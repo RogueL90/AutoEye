@@ -3,13 +3,14 @@
 import base64
 import hashlib
 from typing import Annotated, Literal
+import os
 
 from autoeye.core import auth, db, events
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import catalog, coverage, read, sources, work
+from . import catalog, coverage, history, layers, read, service, sources, work
 from .common import (
     FINISHED,
     SPEEDS,
@@ -26,12 +27,11 @@ from .common import (
 router = APIRouter(tags=["parking"])
 
 
-def _owner_id(who=Depends(auth.owner)):
-    # The shared shell returns an Owner(owner_id, session_id); parking code uses the id.
-    return getattr(who, "owner_id", who)
+def owner_context(who=Depends(auth.owner)):
+    return who if isinstance(who, str) else who.owner_id
 
 
-Owner = Annotated[str, Depends(_owner_id)]
+Owner = Annotated[str, Depends(owner_context)]
 
 
 class Strict(BaseModel):
@@ -84,11 +84,15 @@ class Page(BaseModel):
                 start = next(i + 1 for i, row in enumerate(items) if row["id"] == after)
             except (ValueError, StopIteration) as exc:
                 raise problem(
-                    422, "invalid_cursor", "The result list changed. Reload the first page."
+                    422,
+                    "invalid_cursor",
+                    "The result list changed. Reload the first page.",
                 ) from exc
         data = items[start : start + self.limit]
         more = start + len(data) < len(items)
-        cursor = base64.urlsafe_b64encode(data[-1]["id"].encode()).decode() if more else None
+        cursor = (
+            base64.urlsafe_b64encode(data[-1]["id"].encode()).decode() if more else None
+        )
         return {"items": data, "next_cursor": cursor}
 
 
@@ -117,7 +121,9 @@ def bounds(bbox):
             raise ValueError
         return w, s, e, n
     except ValueError as exc:
-        raise problem(422, "invalid_bbox", "Use west,south,east,north in degrees") from exc
+        raise problem(
+            422, "invalid_bbox", "Use west,south,east,north in degrees"
+        ) from exc
 
 
 @router.get("/cameras")
@@ -153,7 +159,9 @@ def preview(camera_id: str, owner: Owner):
     setup_catalog()
     with db.read() as tx:
         camera = sources.describe(
-            require(tx.execute("SELECT * FROM cameras WHERE id=?", (camera_id,)).fetchone())
+            require(
+                tx.execute("SELECT * FROM cameras WHERE id=?", (camera_id,)).fetchone()
+            )
         )
         active = tx.execute(
             """SELECT m.id,m.observed_at FROM watches w JOIN segments s ON s.watch_id=w.id
@@ -163,7 +171,9 @@ def preview(camera_id: str, owner: Owner):
             (owner, camera_id),
         ).fetchone()
     if not camera["can_preview"]:
-        raise problem(503, "preview_unavailable", "No approved current preview for this camera")
+        raise problem(
+            503, "preview_unavailable", "No approved current preview for this camera"
+        )
     config = sources.source(camera_id)
     if config["capabilities"].get("preview") is not True:
         raise problem(503, "preview_unavailable", "Preview permission unavailable")
@@ -240,23 +250,107 @@ def parking(
     return page.slice(lots)
 
 
+def history_fixture_enabled():
+    return (
+        os.environ.get("AE_MODE", "replay") == "replay"
+        and os.environ.get("AE_HISTORY_SOURCE", "fixture") == "fixture"
+    )
+
+
+def setup_history():
+    if history_fixture_enabled():
+        with db.tx() as tx:
+            record = history.latest(tx, fixture=True)
+            if not record or record["end_exclusive"] != str(history.window(90)[1]):
+                history.seed_fixture(tx)
+
+
+# Literal paths must be registered before /parking/{lot_id}.
 @router.get("/parking/compare")
 def compare(
     owner: Owner,
     lat: float | None = Query(default=None, ge=-90, le=90),
     lon: float | None = Query(default=None, ge=-180, le=180),
     radius_m: int = Query(default=1000, ge=50, le=5000),
-    days: int = Query(default=90),
+    days: int = Query(default=90, ge=30, le=90),
     category: Literal["theft", "from_vehicle", "both"] = "both",
     sort: Literal["recommended", "coverage", "reports", "distance"] = "recommended",
 ):
-    # Integration fixture (labeled source=fixture) until the real comparison lands.
     if days not in (30, 90):
         raise problem(422, "invalid_days", "Choose 30 or 90 days")
-    from . import service
+    if service.near_venue({"lat": lat, "lon": lon}):
+        # A · demo venue (Sydney): kerbside spots with live public cameras.
+        return service.sydney_compare({"lat": lat, "lon": lon, "days": days, "category": category, "sort": sort})
+    setup_catalog()
+    setup_history()
+    try:
+        with db.tx() as tx:
+            return service.compare_in_tx(
+                tx,
+                owner,
+                {
+                    "lat": lat,
+                    "lon": lon,
+                    "radius_m": radius_m,
+                    "days": days,
+                    "category": category,
+                    "sort": sort,
+                },
+                fixture=history_fixture_enabled(),
+            )
+    except ValueError as exc:
+        raise problem(422, "invalid_comparison", str(exc)) from exc
+    except PermissionError as exc:
+        raise problem(404, "not_found", "Owner unavailable") from exc
 
-    query = {"lat": lat, "lon": lon, "radius_m": radius_m, "days": days, "category": category, "sort": sort}
-    return service.compare_parking(owner, query)
+
+@router.get("/parking/layers")
+def map_layers(
+    owner: Owner,
+    bbox: str,
+    days: int = Query(default=90, ge=30, le=90),
+    category: Literal["theft", "from_vehicle", "both"] = "both",
+):
+    setup_catalog()
+    setup_history()
+    try:
+        with db.read() as tx:
+            return layers.collection(
+                tx,
+                owner,
+                bbox,
+                days=days,
+                category=category,
+                fixture=history_fixture_enabled(),
+            )
+    except ValueError as exc:
+        raise problem(422, "invalid_layers", str(exc)) from exc
+    except PermissionError as exc:
+        raise problem(404, "not_found", "Owner unavailable") from exc
+
+
+@router.get("/parking/history/status")
+def history_status(owner: Owner):
+    setup_history()
+    with db.read() as tx:
+        row = history.latest(tx, fixture=history_fixture_enabled())
+    if not row:
+        return {
+            "source": history.SOURCE,
+            "as_of": None,
+            "window_end": None,
+            "status": "unknown",
+            "skipped_rows": 0,
+            "dataset_id": None,
+        }
+    return {
+        "source": row["source"],
+        "as_of": row["as_of"],
+        "window_end": row["end_exclusive"],
+        "status": row["status"],
+        "skipped_rows": row["skipped_rows"],
+        "dataset_id": row["dataset_id"],
+    }
 
 
 @router.get("/parking/{lot_id}")
@@ -266,31 +360,57 @@ def lot(lot_id: str, owner: Owner):
         return coverage.lot_snapshot(tx, lot_id)
 
 
+@router.get("/parking/snapshots/{snapshot_id}")
+def saved_comparison(snapshot_id: str, owner: Owner):
+    setup_catalog()
+    setup_history()
+    with db.tx() as tx:
+        return service.open_snapshot(
+            tx, owner, snapshot_id, fixture=history_fixture_enabled()
+        )
+
+
 def check_start(tx, owner, body):
     if not body.recording_ack:
-        raise problem(422, "consent_required", "Confirm vehicle ownership and recording permission")
+        raise problem(
+            422,
+            "consent_required",
+            "Confirm vehicle ownership and recording permission",
+        )
     if body.vehicle_id:
         require(
             tx.execute(
-                "SELECT id FROM vehicles WHERE id=? AND owner_id=?", (body.vehicle_id, owner)
+                "SELECT id FROM vehicles WHERE id=? AND owner_id=?",
+                (body.vehicle_id, owner),
             ).fetchone()
         )
     lot = coverage.lot_snapshot(tx, body.lot_id)
     space = require(next((s for s in lot["spaces"] if s["id"] == body.space_id), None))
-    camera = require(next((c for c in lot["cameras"] if c["id"] == body.camera_id), None))
+    camera = require(
+        next((c for c in lot["cameras"] if c["id"] == body.camera_id), None)
+    )
     if camera["status"] != "online":
         raise problem(503, "source_stale", "Camera has no fresh frame")
     if body.camera_id not in space["recordable_ids"]:
         raise problem(
-            422, "not_recordable", "Choose a recordable camera with a verified view of this space"
+            422,
+            "not_recordable",
+            "Choose a recordable camera with a verified view of this space",
         )
     config = sources.source(body.camera_id)
     if config["capabilities"].get("record") is not True:
         raise problem(403, "record_disabled", "Recording permission unavailable")
     x, y, w, h = body.roi
     a, b, c, d = space["roi_by_camera"][body.camera_id]
-    if not (a <= x + w / 2 <= a + c and b <= y + h / 2 <= b + d and w <= 1.8 * c and h <= 1.8 * d):
-        raise problem(422, "invalid_roi", "Center the vehicle box in the selected space")
+    if not (
+        a <= x + w / 2 <= a + c
+        and b <= y + h / 2 <= b + d
+        and w <= 1.8 * c
+        and h <= 1.8 * d
+    ):
+        raise problem(
+            422, "invalid_roi", "Center the vehicle box in the selected space"
+        )
     existing = tx.execute(
         """SELECT id FROM watches WHERE owner_id=? AND space_id=?
         AND state IN ('starting','active','degraded','stopping')""",
@@ -327,7 +447,13 @@ def start(body: Start, owner: Owner, request: Request):
             ),
         )
         work.enqueue(
-            tx, owner, "camera", "watch.start", {"watch_id": watch_id}, f"start:{watch_id}", tid
+            tx,
+            owner,
+            "camera",
+            "watch.start",
+            {"watch_id": watch_id},
+            f"start:{watch_id}",
+            tid,
         )
         events.emit(
             tx,
@@ -344,7 +470,8 @@ def start(body: Start, owner: Owner, request: Request):
 def watches(
     owner: Owner,
     page: Pagination,
-    state: Literal["starting", "active", "degraded", "stopping", "ended", "failed"] | None = None,
+    state: Literal["starting", "active", "degraded", "stopping", "ended", "failed"]
+    | None = None,
 ):
     with db.read() as tx:
         rows = tx.execute(
@@ -382,7 +509,13 @@ def stop(watch_id: str, owner: Owner, request: Request, body: Strict | None = No
                 trace_id=tid,
             )
         return work.enqueue(
-            tx, owner, "camera", "watch.stop", {"watch_id": watch_id}, f"stop:{watch_id}", tid
+            tx,
+            owner,
+            "camera",
+            "watch.stop",
+            {"watch_id": watch_id},
+            f"stop:{watch_id}",
+            tid,
         )
 
 
@@ -406,7 +539,9 @@ def render(watch_id: str, body: Rendition, owner: Owner, request: Request):
         until = read.through(tx, watch_id)
         end = body.to_ms if body.to_ms is not None else until
         if not body.from_ms < end <= until:
-            raise problem(422, "invalid_range", "Choose an interval inside the available timeline")
+            raise problem(
+                422, "invalid_range", "Choose an interval inside the available timeline"
+            )
         if not tx.execute(
             """SELECT 1 FROM segments WHERE watch_id=? AND media_id IS NOT NULL
                 AND start_ms<? AND end_ms>?""",
@@ -416,7 +551,13 @@ def render(watch_id: str, body: Rendition, owner: Owner, request: Request):
         payload = {"watch_id": watch_id, **body.model_dump(), "to_ms": end}
         key = hashlib.sha256(dumps(payload).encode()).hexdigest()
         return work.enqueue(
-            tx, owner, "camera", "replay.render", payload, f"render:{key}", trace(request)
+            tx,
+            owner,
+            "camera",
+            "replay.render",
+            payload,
+            f"render:{key}",
+            trace(request),
         )
 
 
@@ -431,20 +572,16 @@ def flags(watch_id: str, owner: Owner, page: Pagination):
 def review(incident_id: str, body: Review, owner: Owner, request: Request):
     with db.tx() as tx:
         flag = read.read_incident(tx, owner, incident_id)
-        if not tx.execute(
-            "UPDATE incidents SET state=?,version=version+1,updated_at=? WHERE id=? AND version=?",
-            (body.state, stamp(), incident_id, body.version),
-        ).rowcount:
-            raise problem(409, "version_conflict", "This flag changed. Refresh it before reviewing.")
-        events.emit(
+        return service.review_in_tx(
             tx,
-            owner_id=owner,
-            name="incident.updated",
-            entity_id=incident_id,
-            data={"watch_id": flag["watch_id"], "incident_id": incident_id, "state": body.state},
-            trace_id=trace(request),
+            owner,
+            flag["watch_id"],
+            incident_id,
+            body.version,
+            request.headers.get("Idempotency-Key") or trace(request),
+            body.state,
+            trace(request),
         )
-        return read.read_incident(tx, owner, incident_id)
 
 
 @router.delete("/watches/{watch_id}", status_code=202)
@@ -452,7 +589,9 @@ def purge(watch_id: str, owner: Owner, request: Request):
     with db.tx() as tx:
         row = read.watch_row(tx, owner, watch_id)
         if row["state"] not in FINISHED:
-            raise problem(409, "watch_active", "Stop Guard before deleting this recording")
+            raise problem(
+                409, "watch_active", "Stop Guard before deleting this recording"
+            )
         if (
             tx.execute(
                 "SELECT 1 FROM cases WHERE owner_id=? AND watch_id=?", (owner, watch_id)
@@ -463,8 +602,15 @@ def purge(watch_id: str, owner: Owner, request: Request):
                 (watch_id, watch_id),
             ).fetchone()
         ):
-            raise problem(409, "media_pinned", "A case or another record still uses this recording")
-        tx.execute("UPDATE watches SET purge_requested=1,updated_at=? WHERE id=?", (stamp(), watch_id))
+            raise problem(
+                409,
+                "media_pinned",
+                "A case or another record still uses this recording",
+            )
+        tx.execute(
+            "UPDATE watches SET purge_requested=1,updated_at=? WHERE id=?",
+            (stamp(), watch_id),
+        )
         return work.enqueue(
             tx,
             owner,

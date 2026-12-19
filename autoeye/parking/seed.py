@@ -1,8 +1,14 @@
-"""Seed hook for `scripts/ae.py init`: loads the parking fixture catalog once."""
+"""Fixture hook used by A's migration/init command."""
 
-from . import sources
+import os
+from . import history, sources
 
 
 def load(tx, dataset):
-    if not tx.execute("SELECT 1 FROM lots LIMIT 1").fetchone():
-        sources.seed(tx)
+    if dataset != "sf-demo":
+        raise ValueError("Unknown parking fixture")
+    if os.getenv("AE_MODE", "replay") != "replay":
+        return
+    sources.seed(tx)
+    if os.getenv("AE_HISTORY_SOURCE", "fixture") == "fixture":
+        history.seed_fixture(tx)

@@ -3,4 +3,4 @@ opencv-python-headless>=4.10
 Pillow>=10.4
 shapely>=2.0
 pyproj>=3.6
-uagents==0.24.2
+# uagents: pinned once in autoeye/requirements.in (0.27.0)

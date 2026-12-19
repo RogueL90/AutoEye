@@ -116,7 +116,9 @@ def test_write_missing_seeds_is_idempotent(tmp_path, monkeypatch):
     assert factory.write_missing_seeds([Role.GEO], env) == []
     text = env.read_text()
     assert text.startswith("AE_MODE=replay\n") and text.count("AE_SEED_") == 2
-    assert oct(env.stat().st_mode)[-3:] == "600"
+    # Windows exposes DOS attributes here, rather than POSIX permission bits.
+    if __import__('os').name != 'nt':
+        assert oct(env.stat().st_mode)[-3:] == "600"
 
 
 def test_address_is_stable_for_seed():

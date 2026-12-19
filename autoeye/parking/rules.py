@@ -1,7 +1,9 @@
 """Temporal evidence rules shared by the public sample and private image tracker."""
 
 
-def step(state, ms, *, blocked=False, shift=0.0, empty=False, activity=False, tracked=True):
+def step(
+    state, ms, *, blocked=False, shift=0.0, empty=False, activity=False, tracked=True
+):
     if ms <= state.get("last_ms", -1):
         return None
     if ms - state.get("last_ms", ms) > 650:
@@ -41,7 +43,9 @@ def step(state, ms, *, blocked=False, shift=0.0, empty=False, activity=False, tr
             state.pop(key, None)
     if not activity:
         state.pop("touch_sent", None)
-    if sustained("touch", activity and tracked and shift < 0.10, 1800) and not state.get("touch_sent"):
+    if sustained(
+        "touch", activity and tracked and shift < 0.10, 1800
+    ) and not state.get("touch_sent"):
         state["touch_sent"] = True
         return ("interaction", state["touch"])
     return None

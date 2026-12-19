@@ -1,7 +1,7 @@
 <script setup>
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import { useAutoEye } from './store.js';
-import { request } from './client.js';
+import { contentUrl, request } from './client.js';
 import * as map from './map.js';
 import Login from './components/Login.vue';
 import Home from './components/Home.vue';
@@ -9,6 +9,8 @@ import Home from './components/Home.vue';
 const props = defineProps({ linkToken: { type: String, default: null } });
 const store = useAutoEye();
 const pending = ref(props.linkToken); // kept in memory only
+// B's parking pages (Replay, ParkingRecorder) take the shell's store and client this way.
+provide('autoeye-parking', { store, request, contentUrl });
 const linkError = ref(null);
 const panelOpen = ref(true);
 
@@ -19,6 +21,7 @@ const pages = {
   location: defineAsyncComponent(() => import('./components/LocationComparison.vue')),
   parking: defineAsyncComponent(() => import('./parking/ParkingPage.vue')),
   replay: defineAsyncComponent(() => import('./parking/Replay.vue')),
+  recorder: defineAsyncComponent(() => import('./parking/ParkingRecorder.vue')),
   recovery: defineAsyncComponent(() => import('./recovery/RecoveryPage.vue')),
   review: defineAsyncComponent(() => import('./recovery/Review.vue')),
   export: defineAsyncComponent(() => import('./recovery/Export.vue')),
@@ -33,7 +36,8 @@ const nav = [
   { page: 'pairing', label: 'ASI:One', icon: '✉' },
 ];
 const current = computed(() => pages[store.page] || null);
-const title = computed(() => nav.find((n) => n.page === store.page)?.label || '');
+const EXTRA_TITLES = { replay: 'Replay', recorder: 'Recorded parking (team cameras)', review: 'Review', export: 'Export' };
+const title = computed(() => nav.find((n) => n.page === store.page)?.label || EXTRA_TITLES[store.page] || '');
 const modeLabel = computed(() => (store.mode === 'live' ? 'Live' : 'Replay · demo data'));
 const paired = computed(() => store.pairingStatus?.state === 'verified');
 

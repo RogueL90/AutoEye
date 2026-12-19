@@ -12,7 +12,6 @@ Domains plug in by exporting `public_demo(role, text)` from `autoeye.<domain>`.
 
 import argparse
 import asyncio
-import fcntl
 import importlib
 import json
 import logging
@@ -39,6 +38,7 @@ from uagents_core.contrib.protocols.chat import (
 )
 
 from . import config
+from .core.locking import exclusive
 from .contracts import OWNER_BY_ROLE, Role, WorkNotice, edge_allowed
 from .core import worker
 
@@ -277,7 +277,10 @@ def create_agent(role: Role, responder: Responder | None = None, on_notice=None)
         seed=seed,
         port=port,
         description=config.get(f"AE_DESCRIPTION_{role.name}") or DESCRIPTIONS[role],
-        publish_agent_details=True,
+        publish_agent_details=(mode == 'mailbox'),
+        host='127.0.0.1',
+        enable_agent_inspector=(mode == 'mailbox'),
+        report_events=(mode == 'mailbox'),
         readme_path=profile_path(role),
     )
     handle = config.get(f"AE_HANDLE_{role.name}")
@@ -287,6 +290,10 @@ def create_agent(role: Role, responder: Responder | None = None, on_notice=None)
         kwargs["mailbox"] = True
     else:
         kwargs["endpoint"] = [f"http://127.0.0.1:{port}/submit"]
+        from uagents.resolver import RulesBasedResolver
+        from .core.local_registration import LocalOnlyRegistration
+        kwargs['registration_policy']=LocalOnlyRegistration()
+        kwargs['resolve']=RulesBasedResolver({address:f"http://127.0.0.1:{port_for(peer)}/submit" for address,peer in peer_addresses().items()})
     agent = Agent(**kwargs)
 
     on_ack = None
@@ -312,10 +319,17 @@ def create_agent(role: Role, responder: Responder | None = None, on_notice=None)
     else:
         responder = responder or public_responder(role)
 
-    agent.include(build_chat_protocol(role, responder, on_ack), publish_manifest=True)
+    domain = importlib.import_module(f"autoeye.{role.domain}")
+    public_protocol = getattr(domain,"public_chat_protocol",None)
+    chat = public_protocol(role.value) if public_protocol else build_chat_protocol(role, responder, on_ack)
+    agent.include(chat, publish_manifest=(mode == 'mailbox'))
     agent.include(build_internal_protocol(role, on_notice))
     _install_worker(agent, role)
     _install_heartbeat(agent, role, mode)
+    domain = importlib.import_module(f"autoeye.{role.domain}")
+    install = getattr(domain, "install_agent", None)
+    if install:
+        install(agent, role)
     return agent
 
 
@@ -361,12 +375,14 @@ def _run_dir() -> Path:
 
 def acquire_lock(role: Role):
     """Prevent two local processes with the same live identity."""
-    handle = open(_run_dir() / f"{role.value}.lock", "w")
+    handle = open(_run_dir() / f"{role.value}.lock", "a+")
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        exclusive(handle,blocking=False)
     except BlockingIOError:
         raise SystemExit(f"{role.value} is already running on this host.")
+    handle.seek(0)
     handle.write(str(os.getpid()))
+    handle.truncate()
     handle.flush()
     return handle
 
