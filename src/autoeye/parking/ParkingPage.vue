@@ -165,7 +165,9 @@ function silence() {
 }
 
 async function simulate() {
-  if (busy.value || !scenarioHere.value) return;
+  if (busy.value || !scenarios.value.length) return;
+  if (!scenarioHere.value) pick({ id: scenarios.value[0].camera_id });
+  if (!scenarioHere.value) return;
   // Audio may only start from a click, so unlock it now for the alarm later.
   audio ||= new (window.AudioContext || window.webkitAudioContext)();
   audio.resume?.();
@@ -303,7 +305,18 @@ function pick(entry, { fly = true } = {}) {
 }
 
 function openWatch(w) {
+  if (w.sim) return replayWatch(w);
   pick({ id: w.camera_id, name: w.camera_name });
+}
+
+// Show a simulated watch again: play its clip with the box, no new alert.
+function replayWatch(w) {
+  pick({ id: w.camera_id, name: w.camera_name });
+  clearInterval(simTimer);
+  silence();
+  sim.value = { watchId: w.id, clipUrl: `/ae/v1/car-watches/simulations/${w.sim}/clip`, title: 'Simulation replay', alarmed: true, replay: true };
+  if (w.state === 'moved') alarm.value = { label: w.label || 'Your car', camera: w.camera_name, at: w.moved_at };
+  showWall.value = true;
 }
 
 // Drawing: a click drops a default box on the car; a drag draws your own.
@@ -385,11 +398,18 @@ function onKey(e) {
 onMounted(async () => {
   catalog.value = await publicCameras();
   await loadWatches();
-  request('car-watches/simulations').then((r) => (scenarios.value = r.items)).catch(() => {});
+  try {
+    scenarios.value = (await request('car-watches/simulations')).items;
+  } catch {
+    /* simulations are optional */
+  }
   // Coming from Parking → "Watch my car at …": open that spot's camera.
+  // Coming from an ASI:One alert link: open that car.
   const lot = store.params?.lot;
-  chooseArea(AREAS[0], { open: !lot?.camera_id });
-  if (lot?.camera_id) pick({ id: lot.camera_id, name: lot.name });
+  const linked = store.params?.watch_id && watches.value.find((w) => w.id === store.params.watch_id);
+  chooseArea(AREAS[0], { open: !lot?.camera_id && !linked });
+  if (linked) openWatch(linked);
+  else if (lot?.camera_id) pick({ id: lot.camera_id, name: lot.name });
   offPick = store.onPick((e) => {
     if (e.layer !== 'cameras' || !e.id) return;
     const c = catalog.value.find((x) => x.id === e.id);
@@ -416,6 +436,12 @@ onBeforeUnmount(() => {
   <section>
     <p class="ae-muted">Open the camera over your spot, then click your car to watch it. AutoEye checks every new picture and alerts you in ASI:One if the car leaves.</p>
     <p v-if="error" class="ae-alert" role="alert">{{ error }}</p>
+
+    <div v-if="scenarios.length" class="ae-card simcard">
+      <strong>Demo: simulate a break-in</strong>
+      <p class="ae-muted small">Plays AI-generated footage of someone breaking into the red SUV at {{ scenarios[0].camera_name }}. AutoEye watches it live, sounds an alarm and alerts you in ASI:One.</p>
+      <button class="ae-btn danger" type="button" :disabled="busy" @click="simulate">{{ busy ? 'Starting…' : '▶ Simulate a break-in' }}</button>
+    </div>
 
     <template v-if="localWatches.length">
       <h3>Your cars</h3>
@@ -501,11 +527,11 @@ onBeforeUnmount(() => {
           <figcaption>Zoom on {{ watches.find((w) => w.id === sim.watchId)?.label || 'your car' }}</figcaption>
         </figure>
         <div v-if="alarm" class="alarm" role="alert">
-          <strong>🚨 Break-in detected</strong>
+          <strong>🚨 Break-in detected{{ alarm.at ? ' ' + ago(alarm.at) : '' }}</strong>
           <span>Someone is at <b>{{ alarm.label }}</b> · {{ alarm.camera }}</span>
           <span class="small">{{ paired ? 'Alert sent to your ASI:One chat.' : 'Pair ASI:One to get this alert in chat.' }}</span>
           <div class="ae-row">
-            <button class="ae-btn" type="button" @click="silence">Silence alarm</button>
+            <button class="ae-btn" type="button" @click="silence">{{ alarm.at ? 'Close' : 'Silence alarm' }}</button>
           </div>
         </div>
         <div class="stage-foot">
@@ -515,8 +541,8 @@ onBeforeUnmount(() => {
             <button class="ae-btn" type="button" @click="draft = null">Cancel</button>
           </template>
           <template v-else-if="sim">
-            <span class="ae-muted" style="flex: 1">AutoEye is checking the {{ watches.find((w) => w.id === sim.watchId)?.label || 'car' }} every second.</span>
-            <button class="ae-btn" type="button" :disabled="busy" @click="simulate">Replay</button>
+            <span class="ae-muted" style="flex: 1">{{ sim.replay ? 'Replaying the simulated break-in.' : `AutoEye is checking the ${watches.find((w) => w.id === sim.watchId)?.label || 'car'} every second.` }}</span>
+            <button class="ae-btn danger" type="button" :disabled="busy" @click="simulate">▶ Run again</button>
             <button class="ae-btn" type="button" @click="endSim">Back to live</button>
           </template>
           <template v-else-if="scenarioHere">
@@ -572,6 +598,8 @@ onBeforeUnmount(() => {
 .zoom-box { position: relative; overflow: hidden; width: 100%; }
 .zoom-box video { position: absolute; max-width: none; max-height: none; border-radius: 0; }
 .zoom figcaption { font-size: 11px; color: #e8edf5; padding: 3px 8px; background: rgba(0, 0, 0, 0.7); }
+.simcard { border-color: rgba(239, 68, 68, 0.45); }
+.simcard p { margin: 4px 0 8px; }
 .simtag.big { font-size: 11px; padding: 2px 8px; }
 .ae-btn.danger { background: #b91c1c; border-color: #ef4444; color: #fff; }
 .alarm {

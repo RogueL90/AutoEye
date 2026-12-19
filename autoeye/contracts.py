@@ -227,7 +227,7 @@ class Binding(Open):
 
 
 class OpenTarget(Open):
-    view: Literal["compare", "pin", "replay", "observation", "photo", "upload", "export"]
+    view: Literal["compare", "pin", "replay", "observation", "photo", "upload", "export", "car_watch"]
     lot_id: str | None = None
     watch_id: str | None = None
     incident_id: str | None = None

@@ -31,6 +31,9 @@ TITLES = {
 }
 
 
+CAR_KINDS = {"car_moved", "car_break_in"}
+
+
 def local_time(observed_at: str | None) -> str:
     if not observed_at:
         return "time unknown"
@@ -80,7 +83,7 @@ def render(tx, owner_id: str, intent: dict) -> str:
         sim = " *(simulation: AI-generated footage)*" if intent.get("simulated") else ""
         return (f"### {title}{sim}\nAt {when}, camera **{intent.get('camera') or 'your camera'}** saw someone at "
                 f"**{car}** and the car no longer looks the way it did. Someone may be breaking in.\n\n"
-                "Open **Parking Guard** in AutoEye to see the pictures. If it is not you, call the police "
+                "If it is not you, call the police "
                 "(000 in Australia, 911 in the US). Reply **latest alerts** for more.")
     if kind == "car_moved":
         car = intent.get("label") or "the car you marked"
@@ -159,10 +162,17 @@ def stage_alert(tx, owner_id: str, intent: dict) -> dict:
         "SELECT id FROM asi_bindings WHERE owner_id=? AND state='verified' AND allow_alerts=1", (owner_id,)
     ).fetchall()
     for b in bindings:
+        body = message
+        if intent["kind"] in CAR_KINDS and intent.get("watch_id"):
+            # Each chat gets its own single-use link straight to the car (1 hour).
+            link = links.issue_link(owner_id, b["id"], {"view": "car_watch", "watch_id": intent["watch_id"]},
+                                    tx=tx, ttl_seconds=3600)
+            if link:
+                body = f"{message}\n\n**Watch it in AutoEye:** {link}"
         tx.execute(
             "INSERT OR IGNORE INTO asi_outbox(id, owner_id, binding_id, alert_id, effect_key, body, next_at, msg_id, "
             "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (uid(), owner_id, b["id"], alert_id, f"alert:{alert_id}:text", message, ts, str(uuid.uuid4()), ts, ts),
+            (uid(), owner_id, b["id"], alert_id, f"alert:{alert_id}:text", body, ts, str(uuid.uuid4()), ts, ts),
         )
     events.emit(tx, owner_id=owner_id, name="alert.created", entity_id=alert_id,
                 data={"alert_id": alert_id, "kind": intent["kind"], context_type + "_id": context_id})

@@ -55,6 +55,7 @@ async function openLink() {
     else if (target.view === 'export') store.go('export', target);
     else if (target.view === 'upload') store.go('recovery', target);
     else if (target.view === 'photo') store.go('review', target);
+    else if (target.view === 'car_watch') store.go('parking', { watch_id: target.watch_id });
     else store.go('home');
   } catch (err) {
     pending.value = null;

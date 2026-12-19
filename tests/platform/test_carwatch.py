@@ -137,11 +137,20 @@ def test_simulated_break_in_alerts_and_never_polls_the_live_camera(signed_in, mo
     def check(n):
         return signed_in.post(f"/ae/v1/car-watches/{w['id']}/check", headers={"Idempotency-Key": f"simchk-{n}"}).json()
 
+    with db.tx() as tx:  # a paired ASI:One chat that accepts alerts
+        tx.execute("INSERT INTO asi_bindings(id, owner_id, challenge_hash, state, expires_at, allow_alerts, created_at, "
+                   "updated_at) VALUES ('bind-1','owner-demo','h1','verified','2099-01-01T00:00:00.000Z',1,'t','t')")
     assert check(1)["misses"] == 1
     assert check(2)["state"] == "moved"
     with db.read() as rd:
         alert = rd.execute("SELECT kind, message FROM alerts WHERE watch_id=?", (w["id"],)).fetchone()
     assert alert["kind"] == "car_break_in" and "Red SUV" in alert["message"] and "simulation" in alert["message"]
+    with db.read() as rd:
+        body = rd.execute("SELECT body FROM asi_outbox WHERE binding_id='bind-1'").fetchone()["body"]
+    token = body.split("#t=")[1].split()[0]
+    opened = signed_in.post("/ae/v1/open/resolve", json={"token": token}, headers={"Idempotency-Key": "open-1"})
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["view"] == "car_watch" and opened.json()["watch_id"] == w["id"]
     import asyncio
 
     assert asyncio.run(carwatch.check_due()) == 0  # the sweeper skips simulated watches

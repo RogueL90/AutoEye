@@ -21,14 +21,14 @@ def dashboard_origin() -> str | None:
     return None
 
 
-def issue_link(owner_id: str, binding_id: str | None, target: dict, tx=None) -> str | None:
-    """Store a 10-minute single-use token for `target` and return the HTTPS link."""
+def issue_link(owner_id: str, binding_id: str | None, target: dict, tx=None, ttl_seconds: int | None = None) -> str | None:
+    """Store a single-use token for `target` (10 minutes unless `ttl_seconds`) and return the HTTPS link."""
     origin = dashboard_origin()
     if origin is None:
         return None
     OpenTarget.model_validate(target)
     raw = token(24)
-    ttl = config.get_int("AE_ASI_LINK_TTL_SECONDS", 600)
+    ttl = ttl_seconds or config.get_int("AE_ASI_LINK_TTL_SECONDS", 600)
     values = (uid(), owner_id, binding_id, sha256_hex(raw), dumps(target), later(seconds=ttl), iso())
     sql = ("INSERT INTO asi_links(id, owner_id, binding_id, token_hash, target_json, expires_at, created_at) "
            "VALUES (?,?,?,?,?,?,?)")
