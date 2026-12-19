@@ -7,31 +7,15 @@ import { useAutoEye } from '../store.js';
 import { request } from '../client.js';
 import * as map from '../map.js';
 import { clearCoverage, drawCoverage, metersBetween, publicCameras } from '../coverage.js';
+import { VENUE } from '../demo.js';
 
-// Where your car can be. San Francisco is the demo venue, but its public
-// cameras all watch freeways, so the other cities carry the cameras where
-// parked cars are actually in view (checked by eye).
+// The demo venue and the kerbside spots near it that a live public camera can
+// see (checked by eye). Keep in step with SPOTS in autoeye/parking/service.py.
 const AREAS = [
-  { key: 'sf', name: 'San Francisco', lat: 37.7895, lon: -122.397, radiusM: 9000, tz: 'America/Los_Angeles', spots: [] },
-  { key: 'syd', name: 'Sydney', lat: -33.885, lon: 151.215, radiusM: 6000, tz: 'Australia/Sydney', spots: [
+  { key: 'venue', name: VENUE.city, lat: VENUE.lat, lon: VENUE.lon, radiusM: 3000, tz: VENUE.tz, spots: [
     { id: 'nsw-bf8f8b63-e84a-4dfa-b6bf-d1a2566bf1d7', name: 'Oxford St & Young St', kind: 'Street parking' },
+    { id: 'nsw-53a272d1-f1cc-4776-aa81-5df10443672e', name: 'New South Head Rd, Edgecliff', kind: 'Street parking' },
     { id: 'nsw-55001881-5556-46fd-8551-181b01359c5f', name: 'Cleveland St, Surry Hills', kind: 'Street parking' },
-  ] },
-  { key: 'spk', name: 'Spokane, WA', lat: 47.655, lon: -117.423, radiusM: 5000, tz: 'America/Los_Angeles', spots: [
-    { id: 'wsdot-4010', name: '2nd Ave & Monroe St', kind: 'Street parking' },
-    { id: 'wsdot-4009', name: '3rd Ave & Washington St', kind: 'Street parking' },
-  ] },
-  { key: 'sea', name: 'Seattle, WA', lat: 47.6029, lon: -122.3382, radiusM: 5000, tz: 'America/Los_Angeles', spots: [
-    { id: 'wsdot-10309', name: 'Ferry holding lot', kind: 'Car park' },
-  ] },
-  { key: 'gorge', name: 'Columbia Gorge, OR', lat: 45.5791, lon: -122.1207, radiusM: 8000, tz: 'America/Los_Angeles', spots: [
-    { id: 'world-or-568', name: 'Multnomah Falls parking', kind: 'Car park' },
-  ] },
-  { key: 'vic', name: 'Victoria, BC', lat: 48.4548, lon: -123.3767, radiusM: 6000, tz: 'America/Vancouver', spots: [
-    { id: 'drivebc-982', name: 'Carey Rd shopping centre', kind: 'Car park' },
-  ] },
-  { key: 'sat', name: 'San Antonio, TX', lat: 29.4944, lon: -98.548, radiusM: 8000, tz: 'America/Chicago', spots: [
-    { id: 'txdot-sat-SUggMTAgYXQgQ3Jvc3Nyb2FkcyBQYXJrIGFuZCBSaWRl', name: 'Crossroads Park & Ride', kind: 'Car park' },
   ] },
 ];
 const SPOT_BY_ID = Object.fromEntries(AREAS.flatMap((a) => a.spots.map((s) => [s.id, { ...s, area: a }])));
@@ -57,7 +41,7 @@ let timers = [];
 let offEvent = null;
 let offPick = null;
 
-// Cameras in the chosen city: ones with parked cars in view first, then nearest.
+// Cameras near you: ones with parked cars in view first, then nearest.
 const areaCameras = computed(() => {
   const a = area.value;
   const featured = a.spots.map((s) => catalog.value.find((c) => c.id === s.id)).filter(Boolean);
@@ -72,7 +56,6 @@ const localTime = computed(() => {
   const tz = (camera.value && SPOT_BY_ID[camera.value.id]?.area.tz) || area.value.tz;
   return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz });
 });
-const timeIn = (tz) => (tick.value, new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz }));
 const cleanName = (n) => n.replace(/\s*\[.*\]$/, '');
 const results = computed(() => {
   const q = query.value.trim().toLowerCase();
@@ -111,7 +94,11 @@ const STATE = {
   watching: { text: 'Car is there', cls: 'ok' },
   moved: { text: 'Car moved!', cls: 'bad' },
   offline: { text: 'Camera offline', cls: 'off' },
+  unsure: { text: 'View blocked? Checking again', cls: 'off' },
 };
+// A watched car whose last picture did not match (e.g. a bus in the way) is
+// not "moved" until it misses twice; say so instead of "Car is there".
+const stateOf = (w) => STATE[w.state === 'watching' && w.score != null && w.score < 0.55 ? 'unsure' : w.state] || { text: w.state, cls: '' };
 
 async function loadWatches() {
   try {
@@ -296,12 +283,10 @@ function onKey(e) {
 onMounted(async () => {
   catalog.value = await publicCameras();
   await loadWatches();
-  // Coming from Parking → "Watch my car here": centre on that lot.
+  // Coming from Parking → "Watch my car at …": open that spot's camera.
   const lot = store.params?.lot;
-  if (lot && Number.isFinite(lot.lat) && Number.isFinite(lot.lon)) {
-    const home = nearestArea(lot);
-    chooseArea({ ...home, name: home.name, lotName: lot.name, lat: lot.lat, lon: lot.lon, radiusM: Math.min(home.radiusM, 4000) }, { open: false });
-  } else chooseArea(AREAS[0]);
+  chooseArea(AREAS[0], { open: !lot?.camera_id });
+  if (lot?.camera_id) pick({ id: lot.camera_id, name: lot.name });
   offPick = store.onPick((e) => {
     if (e.layer !== 'cameras' || !e.id) return;
     const c = catalog.value.find((x) => x.id === e.id);
@@ -324,30 +309,15 @@ onBeforeUnmount(() => {
 
 <template>
   <section>
-    <p class="ae-muted">Pick a camera, then click a parked car to watch it. AutoEye checks every new picture and alerts you in ASI:One if the car leaves.</p>
+    <p class="ae-muted">Open the camera over your spot, then click your car to watch it. AutoEye checks every new picture and alerts you in ASI:One if the car leaves.</p>
     <p v-if="error" class="ae-alert" role="alert">{{ error }}</p>
 
-    <h3>Where is your car parked?</h3>
-    <div class="areas" role="group" aria-label="City">
-      <button v-for="a in AREAS" :key="a.key" type="button" class="chip" :class="{ on: area.key === a.key }" :aria-pressed="area.key === a.key" @click="chooseArea(a)">
-        {{ a.name }}
-      </button>
-    </div>
-    <p v-if="area.key === 'sf'" class="ae-card note">
-      <template v-if="area.lotName">No public camera can see <b>{{ area.lotName }}</b>. </template>
-      San Francisco's public cameras all point at freeways, so there are no parked cars to watch here yet.
-      To try it on a real parked car, pick
-      <a href="#" @click.prevent="chooseArea(AREAS[1])">Sydney</a> ({{ timeIn(AREAS[1].tz) }} there) or
-      <a href="#" @click.prevent="chooseArea(AREAS[2])">Spokane</a> ({{ timeIn(AREAS[2].tz) }} there).
-    </p>
-    <p v-else-if="area.lotName" class="ae-card note">Showing public cameras near <b>{{ area.lotName }}</b>.</p>
-
     <template v-if="localWatches.length">
-      <h3>Your cars in {{ area.name }}</h3>
-      <div v-for="w in localWatches" :key="w.id" class="ae-card watch" :class="STATE[w.state]?.cls">
+      <h3>Your cars</h3>
+      <div v-for="w in localWatches" :key="w.id" class="ae-card watch" :class="stateOf(w).cls">
         <div class="ae-row">
           <strong style="flex: 1">{{ w.label || 'Car' }} <span class="ae-muted">· {{ w.camera_name }}, {{ placeOf(w) }}</span></strong>
-          <span class="pill" :class="STATE[w.state]?.cls">{{ STATE[w.state]?.text || w.state }}</span>
+          <span class="pill" :class="stateOf(w).cls">{{ stateOf(w).text }}</span>
         </div>
         <div class="crops">
           <figure><div class="crop" :style="cropStyle(w, 'reference')"></div><figcaption>When you started</figcaption></figure>
@@ -371,7 +341,7 @@ onBeforeUnmount(() => {
       >.
     </p>
 
-    <h3>Cameras in {{ area.name }} <span class="ae-muted small">· {{ localTime }} there</span></h3>
+    <h3>Cameras near you <span class="ae-muted small">· {{ area.name }} · {{ localTime }}</span></h3>
     <input v-model="query" type="search" placeholder="Find any public camera…" aria-label="Find a camera" style="width: 100%; box-sizing: border-box" />
     <ul v-if="results.length" class="spots">
       <li v-for="c in results" :key="c.id">
@@ -409,8 +379,8 @@ onBeforeUnmount(() => {
         <div class="frame-wrap">
           <div ref="imgBox" class="frame" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up">
             <img :src="frameUrl" :alt="`Latest picture from ${camera.title}`" draggable="false" @load="frameOk = true" @error="frameOk = false" />
-            <div v-for="w in here" :key="w.id" class="box" :class="STATE[w.state]?.cls" :style="boxStyle(w.roi)">
-              <span>{{ w.label || 'Car' }} · {{ STATE[w.state]?.text }}</span>
+            <div v-for="w in here" :key="w.id" class="box" :class="stateOf(w).cls" :style="boxStyle(w.roi)">
+              <span>{{ w.label || 'Car' }} · {{ stateOf(w).text }}</span>
             </div>
             <div v-if="draft && (draft.w || drag)" class="box draft" :style="boxStyle(draft)"></div>
           </div>

@@ -4,7 +4,7 @@ import { useAutoEye } from '../store.js';
 import { request } from '../client.js';
 import * as map from '../map.js';
 
-const DEMO_OBSERVED = { lat: 37.79, lon: -122.397, label: 'Exit camera 01', observed_at: null, demo: true };
+const DEMO_OBSERVED = { lat: -33.88485, lon: 151.22492, label: 'Oxford St camera', observed_at: null, demo: true };
 
 const store = useAutoEye();
 const observed = ref(null);

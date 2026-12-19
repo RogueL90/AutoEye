@@ -187,7 +187,8 @@ def test_parking_compare_fixture(signed_in):
     r = signed_in.get("/ae/v1/parking/compare")
     assert r.status_code == 200
     names = [i["lot"]["id"] for i in r.json()["items"]]
-    assert names == ["lot-west", "lot-east"]
+    assert names == ["syd-oxford", "syd-edgecliff", "syd-cleveland"]
+    assert r.json()["items"][0]["lot"]["camera"]["id"].startswith("nsw-")
     assert r.json()["items"][0]["history"]["source"] == "fixture"
     for q in ("category=theft&days=30", "category=from_vehicle&days=90&lat=37.79&lon=-122.39"):
         assert signed_in.get(f"/ae/v1/parking/compare?{q}").status_code == 200

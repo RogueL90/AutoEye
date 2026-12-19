@@ -144,7 +144,7 @@ def _latest(owner) -> str:
 def _parking(binding) -> str:
     from ..parking import service
 
-    comp = service.compare_parking(binding["owner_id"], {"lat": 37.7895, "lon": -122.3969, "radius_m": 1000,
+    comp = service.compare_parking(binding["owner_id"], {"lat": service.VENUE[0], "lon": service.VENUE[1], "radius_m": 1000,
                                                          "days": 90, "category": "both", "sort": "recommended"})
     items = comp["items"][:2]
     if not items:

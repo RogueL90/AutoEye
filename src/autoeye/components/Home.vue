@@ -2,6 +2,7 @@
 import { computed, onMounted } from 'vue';
 import { useAutoEye } from '../store.js';
 import * as map from '../map.js';
+import { VENUE } from '../demo.js';
 
 const store = useAutoEye();
 const paired = computed(() => store.pairingStatus?.state === 'verified');
@@ -17,7 +18,7 @@ const cards = [
 
 onMounted(() => {
   store.refreshStatus();
-  map.overview({ lat: 37.7895, lon: -122.397 }, 2600);
+  map.overview(VENUE, 2600);
 });
 </script>
 

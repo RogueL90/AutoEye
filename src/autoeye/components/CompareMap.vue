@@ -4,6 +4,7 @@ import { useAutoEye } from '../store.js';
 import { request } from '../client.js';
 import * as map from '../map.js';
 import { clearCoverage, drawCoverage } from '../coverage.js';
+import { VENUE } from '../demo.js';
 
 const store = useAutoEye();
 const data = ref(null);
@@ -15,6 +16,10 @@ let offPick = null;
 const items = computed(() => data.value?.items || []);
 const best = computed(() => items.value[0] || null);
 const fixture = computed(() => items.value.some((i) => i.history?.source === 'fixture'));
+const chosen = computed(() => items.value.find((i) => i.lot.id === selected.value) || best.value);
+const tick = ref(Date.now());
+let timer = null;
+const thumb = (item) => item.lot.camera && `/api/cctv/frame/${encodeURIComponent(item.lot.camera.id)}?ts=${Math.floor(tick.value / 30000)}`;
 
 function reports(item) {
   return item.history?.combined;
@@ -40,6 +45,11 @@ function render() {
       size: selected.value === item.lot.id ? 18 : 13,
     },
   }));
+  features.push({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [VENUE.lon, VENUE.lat] },
+    properties: { id: 'venue', label: 'You are here', color: '#60a5fa', size: 12 },
+  });
   map.draw('comparison', { type: 'FeatureCollection', features });
 }
 
@@ -56,8 +66,8 @@ async function load() {
     store.comparison = data.value;
     selected.value = best.value?.lot.id || null;
     render();
-    map.frame(items.value.map((i) => i.lot.point), { minRange: 420 });
-    drawCoverage(best.value?.lot.point || { lat: 37.7895, lon: -122.397 }, 1500);
+    map.frame([VENUE, ...items.value.map((i) => i.lot.point)], { minRange: 900 });
+    drawCoverage(VENUE, 2500);
   } catch (err) {
     error.value = err.status === 503 ? 'Parking comparison is not available yet.' : err.message;
   } finally {
@@ -65,10 +75,12 @@ async function load() {
   }
 }
 
-// Open Parking Guard centred on the chosen lot.
+// Open Parking Guard on the chosen spot's live camera, ready to click your car.
 function watchHere() {
-  const item = items.value.find((i) => i.lot.id === selected.value) || best.value;
-  store.go('parking', { lot_id: item?.lot.id, lot: item && { name: item.lot.name, lat: item.lot.point.lat, lon: item.lot.point.lon } });
+  const item = chosen.value;
+  if (!item) return;
+  const { id, name, point, camera } = item.lot;
+  store.go('parking', { lot_id: id, lot: { name, lat: point.lat, lon: point.lon, camera_id: camera?.id } });
 }
 
 function pick(item) {
@@ -79,12 +91,14 @@ function pick(item) {
 
 onMounted(() => {
   load();
+  timer = setInterval(() => (tick.value = Date.now()), 30000);
   offPick = store.onPick((e) => {
     const item = e.layer === 'comparison' && items.value.find((i) => i.lot.id === e.id);
     if (item) pick(item);
   });
 });
 onBeforeUnmount(() => {
+  clearInterval(timer);
   offPick?.();
   map.clear('comparison');
   clearCoverage();
@@ -93,7 +107,8 @@ onBeforeUnmount(() => {
 
 <template>
   <section>
-    <p v-if="fixture" class="ae-badge" style="display: inline-block">Demo data · not real reports</p>
+    <p class="ae-muted">Street parking near you ({{ VENUE.name }}, {{ VENUE.city }}). Every spot here is in view of a live public camera.</p>
+    <p v-if="fixture" class="ae-badge" style="display: inline-block">Report counts are sample data</p>
     <p v-if="loading" class="ae-muted">Comparing…</p>
     <p v-if="error" class="ae-alert" role="alert">{{ error }}</p>
 
@@ -111,6 +126,10 @@ onBeforeUnmount(() => {
         <strong style="flex: 1">{{ idx === 0 ? '★ Recommended: ' : '' }}{{ item.lot.name }}</strong>
         <span class="ae-muted">score {{ item.lot.rank_score.toFixed(0) }}</span>
       </div>
+      <figure v-if="item.lot.camera" class="thumb">
+        <img :src="thumb(item)" :alt="`Live camera view of ${item.lot.name}`" loading="lazy" />
+        <figcaption><span class="live">● LIVE</span> {{ item.lot.camera.provider }}</figcaption>
+      </figure>
       <div class="ae-stats">
         <div><b>{{ item.lot.coverage_pct }}%</b><span>camera view</span></div>
         <div><b>{{ item.recordable }}</b><span>recordable</span></div>
@@ -129,12 +148,16 @@ onBeforeUnmount(() => {
       <span><b class="zone est"></b> estimated camera view</span>
     </div>
     <p v-if="best" class="ae-muted">Report counts are context, not a prediction. Camera coverage is from the AutoEye camera map.</p>
-    <button v-if="best" class="ae-btn primary" type="button" @click="watchHere">Watch my car here</button>
+    <button v-if="chosen" class="ae-btn primary" type="button" @click="watchHere">Watch my car at {{ chosen.lot.name }}</button>
   </section>
 </template>
 
 <style scoped>
 .ae-lot { cursor: pointer; }
+.thumb { margin: 8px 0 0; position: relative; }
+.thumb img { width: 100%; display: block; border-radius: 6px; aspect-ratio: 16 / 9; object-fit: cover; background: #000; }
+.thumb figcaption { position: absolute; left: 6px; bottom: 6px; font-size: 11px; background: rgba(0, 0, 0, 0.6); padding: 1px 6px; border-radius: 4px; color: #e8edf5; }
+.live { color: #ef4444; font-weight: 700; }
 .ae-lot.sel { border-color: #3b82f6; }
 .ae-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 8px 0; text-align: center; }
 .ae-stats b { display: block; font-size: 15px; }

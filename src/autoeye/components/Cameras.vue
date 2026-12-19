@@ -5,8 +5,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useAutoEye } from '../store.js';
 import * as map from '../map.js';
 import { clearCoverage, drawCoverage } from '../coverage.js';
+import { VENUE } from '../demo.js';
 
-const CENTER = { lat: 37.7895, lon: -122.397 }; // demo venue
+const CENTER = VENUE;
 const REFRESH_MS = 10000;
 
 const store = useAutoEye();
@@ -97,7 +98,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section>
-    <p class="ae-muted">Public traffic cameras near the demo area. Click a camera on the map or in the list to see its latest frame (refreshes every 10 s). Red on the map is roughly what each camera sees.</p>
+    <p class="ae-muted">Public traffic cameras around {{ VENUE.name }}, {{ VENUE.city }}. Click a camera on the map or in the list to see its latest frame (refreshes every 10 s). Red on the map is roughly what each camera sees.</p>
     <p v-if="error" class="ae-alert" role="alert">{{ error }}</p>
 
     <div v-if="selected" class="ae-card ae-live">

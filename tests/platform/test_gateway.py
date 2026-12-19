@@ -58,8 +58,8 @@ async def test_pairing_wrong_fingerprint_and_reuse(signed_in):
 async def test_paired_chat_parking_and_menu(signed_in):
     await _pair(signed_in)
     reply = await chat.respond(FakeCtx(), SENDER, "Where should I park near the demo venue?")
-    assert "West demo lot" in reply.text and "6 of 8" in reply.text and "3 vehicle-related reports" in reply.text
-    assert "East demo lot" in reply.text and "1 of 5" in reply.text and "11 vehicle-related" in reply.text
+    assert "Oxford St & Young St" in reply.text and "7 of 8" in reply.text and "3 vehicle-related reports" in reply.text
+    assert "New South Head Rd, Edgecliff" in reply.text and "5 of 8" in reply.text and "6 vehicle-related" in reply.text
     assert "?autoeye=open#t=" in reply.text and reply.end_session is False
     assert "latest alerts" in (await chat.respond(FakeCtx(), SENDER, "help")).text
 

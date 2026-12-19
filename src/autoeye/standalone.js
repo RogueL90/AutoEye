@@ -7,6 +7,7 @@ import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
 import * as map from './map.js';
+import { VENUE } from './demo.js';
 
 const token = location.hash.match(/(?:^#|&)t=([A-Za-z0-9_-]{16,200})/)?.[1] ?? null;
 if (token) history.replaceState(history.state, '', location.pathname + location.search);
@@ -42,7 +43,7 @@ function createViewer(container) {
   // Re-render while the camera flies (requestRenderMode).
   viewer.camera.changed.addEventListener(() => viewer.scene.requestRender());
   viewer.camera.setView({
-    destination: Cesium.Cartesian3.fromDegrees(-122.397, 37.7775, 2600),
+    destination: Cesium.Cartesian3.fromDegrees(VENUE.lon, VENUE.lat - 0.012, 2600),
     orientation: { heading: 0, pitch: Cesium.Math.toRadians(-50), roll: 0 },
   });
   return viewer;
