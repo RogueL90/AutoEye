@@ -6,27 +6,44 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useAutoEye } from '../store.js';
 import { request } from '../client.js';
 import * as map from '../map.js';
-import { clearCoverage, drawCoverage, publicCameras } from '../coverage.js';
+import { clearCoverage, drawCoverage, metersBetween, publicCameras } from '../coverage.js';
 
-// Public cameras where cars park, checked by eye.
-const SPOTS = [
-  { group: 'Street parking', id: 'nsw-bf8f8b63-e84a-4dfa-b6bf-d1a2566bf1d7', name: 'Oxford St & Young St', place: 'Sydney' },
-  { group: 'Street parking', id: 'nsw-55001881-5556-46fd-8551-181b01359c5f', name: 'Cleveland St, Surry Hills', place: 'Sydney' },
-  { group: 'Street parking', id: 'wsdot-4010', name: '2nd Ave & Monroe St', place: 'Spokane, WA' },
-  { group: 'Street parking', id: 'wsdot-4009', name: '3rd Ave & Washington St', place: 'Spokane, WA' },
-  { group: 'Car parks', id: 'world-or-568', name: 'Multnomah Falls parking', place: 'Oregon' },
-  { group: 'Car parks', id: 'drivebc-982', name: 'Carey Rd shopping centre', place: 'Victoria, BC' },
-  { group: 'Car parks', id: 'wsdot-10309', name: 'Seattle ferry holding lot', place: 'Seattle, WA' },
-  { group: 'Car parks', id: 'txdot-sat-SUggMTAgYXQgQ3Jvc3Nyb2FkcyBQYXJrIGFuZCBSaWRl', name: 'Crossroads Park & Ride', place: 'San Antonio, TX' },
+// Where your car can be. San Francisco is the demo venue, but its public
+// cameras all watch freeways, so the other cities carry the cameras where
+// parked cars are actually in view (checked by eye).
+const AREAS = [
+  { key: 'sf', name: 'San Francisco', lat: 37.7895, lon: -122.397, radiusM: 9000, tz: 'America/Los_Angeles', spots: [] },
+  { key: 'syd', name: 'Sydney', lat: -33.885, lon: 151.215, radiusM: 6000, tz: 'Australia/Sydney', spots: [
+    { id: 'nsw-bf8f8b63-e84a-4dfa-b6bf-d1a2566bf1d7', name: 'Oxford St & Young St', kind: 'Street parking' },
+    { id: 'nsw-55001881-5556-46fd-8551-181b01359c5f', name: 'Cleveland St, Surry Hills', kind: 'Street parking' },
+  ] },
+  { key: 'spk', name: 'Spokane, WA', lat: 47.655, lon: -117.423, radiusM: 5000, tz: 'America/Los_Angeles', spots: [
+    { id: 'wsdot-4010', name: '2nd Ave & Monroe St', kind: 'Street parking' },
+    { id: 'wsdot-4009', name: '3rd Ave & Washington St', kind: 'Street parking' },
+  ] },
+  { key: 'sea', name: 'Seattle, WA', lat: 47.6029, lon: -122.3382, radiusM: 5000, tz: 'America/Los_Angeles', spots: [
+    { id: 'wsdot-10309', name: 'Ferry holding lot', kind: 'Car park' },
+  ] },
+  { key: 'gorge', name: 'Columbia Gorge, OR', lat: 45.5791, lon: -122.1207, radiusM: 8000, tz: 'America/Los_Angeles', spots: [
+    { id: 'world-or-568', name: 'Multnomah Falls parking', kind: 'Car park' },
+  ] },
+  { key: 'vic', name: 'Victoria, BC', lat: 48.4548, lon: -123.3767, radiusM: 6000, tz: 'America/Vancouver', spots: [
+    { id: 'drivebc-982', name: 'Carey Rd shopping centre', kind: 'Car park' },
+  ] },
+  { key: 'sat', name: 'San Antonio, TX', lat: 29.4944, lon: -98.548, radiusM: 8000, tz: 'America/Chicago', spots: [
+    { id: 'txdot-sat-SUggMTAgYXQgQ3Jvc3Nyb2FkcyBQYXJrIGFuZCBSaWRl', name: 'Crossroads Park & Ride', kind: 'Car park' },
+  ] },
 ];
+const SPOT_BY_ID = Object.fromEntries(AREAS.flatMap((a) => a.spots.map((s) => [s.id, { ...s, area: a }])));
 const DEFAULT_BOX = { w: 0.1, h: 0.12 };
 
 const store = useAutoEye();
 const catalog = ref([]);
+const area = ref(AREAS[0]);
 const camera = ref(null); // selected catalog entry (+ title, place)
 const watches = ref([]);
 const pollSeconds = ref(20);
-const showWall = ref(true);
+const showWall = ref(false);
 const query = ref('');
 const draft = ref(null); // {x,y,w,h} normalised, being drawn
 const drag = ref(null);
@@ -38,12 +55,25 @@ const frameOk = ref(true);
 const imgBox = ref(null);
 let timers = [];
 let offEvent = null;
+let offPick = null;
 
-const groups = computed(() => {
-  const out = {};
-  for (const s of SPOTS) (out[s.group] ||= []).push(s);
-  return out;
+// Cameras in the chosen city: ones with parked cars in view first, then nearest.
+const areaCameras = computed(() => {
+  const a = area.value;
+  const featured = a.spots.map((s) => catalog.value.find((c) => c.id === s.id)).filter(Boolean);
+  const rest = catalog.value
+    .filter((c) => !SPOT_BY_ID[c.id] && metersBetween(a, c) <= a.radiusM)
+    .sort((x, y) => metersBetween(a, x) - metersBetween(a, y))
+    .slice(0, 30);
+  return [...featured, ...rest];
 });
+const localTime = computed(() => {
+  tick.value; // refresh with the frame timer
+  const tz = (camera.value && SPOT_BY_ID[camera.value.id]?.area.tz) || area.value.tz;
+  return new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz });
+});
+const timeIn = (tz) => (tick.value, new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: tz }));
+const cleanName = (n) => n.replace(/\s*\[.*\]$/, '');
 const results = computed(() => {
   const q = query.value.trim().toLowerCase();
   if (q.length < 2) return [];
@@ -107,30 +137,71 @@ function drawWatched() {
   });
 }
 
-function pick(entry) {
+function drawArea() {
+  map.draw('cameras', {
+    type: 'FeatureCollection',
+    features: areaCameras.value.map((c) => {
+      const on = camera.value?.id === c.id;
+      const parked = Boolean(SPOT_BY_ID[c.id]);
+      return {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
+        properties: { id: c.id, label: on || parked ? SPOT_BY_ID[c.id]?.name || cleanName(c.name) : undefined, color: on ? '#22c55e' : parked ? '#f59e0b' : '#3b82f6', size: on ? 15 : parked ? 12 : 8 },
+      };
+    }),
+  });
+}
+
+// Choose a city: fly there and show its cameras. Cities with parked cars in
+// view open their first such camera straight away.
+function chooseArea(a, { open = true } = {}) {
+  area.value = a;
+  camera.value = null;
+  draft.value = null;
+  showWall.value = false;
+  error.value = null;
+  query.value = '';
+  drawArea();
+  drawCoverage(a, a.radiusM);
+  if (open && a.spots.length) pick(a.spots[0], { fly: false });
+  else map.frame([a], { minRange: a.radiusM * 1.6, pitchDeg: -55 });
+}
+
+const placeOf = (w) => SPOT_BY_ID[w.camera_id]?.area.name || (w.point ? nearestArea(w.point).name : '');
+
+function nearestArea(p) {
+  return AREAS.reduce((best, a) => (metersBetween(a, p) < metersBetween(best, p) ? a : best), AREAS[0]);
+}
+
+function pick(entry, { fly = true } = {}) {
   const c = catalog.value.find((x) => x.id === entry.id);
   if (!c) {
     error.value = 'That camera is not in the public camera list right now.';
     return;
   }
-  camera.value = { ...c, title: entry.name || c.name, place: entry.place || c.city };
+  const spot = SPOT_BY_ID[c.id];
+  const home = spot?.area || nearestArea(c);
+  if (metersBetween(home, c) > home.radiusM * 3) {
+    // A camera from search that is outside every listed city: stand alone.
+    area.value = { key: 'other', name: c.city || 'Elsewhere', lat: c.lat, lon: c.lon, radiusM: 3000, tz: undefined, spots: [] };
+  } else if (home.key !== area.value.key) {
+    area.value = home;
+  }
+  camera.value = { ...c, title: spot?.name || entry.name || cleanName(c.name), place: area.value.name };
   draft.value = null;
   frameOk.value = true;
   error.value = null;
   showWall.value = true;
   query.value = '';
   tick.value = Date.now();
-  map.draw('cameras', {
-    type: 'FeatureCollection',
-    features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { id: 'cctv:' + c.id, label: camera.value.title, color: '#3b82f6', size: 13 } }],
-  });
+  drawArea();
   drawCoverage(c, 400);
-  map.frame([c], { minRange: 350, pitchDeg: -50 });
+  if (fly) map.frame([c], { minRange: 350, pitchDeg: -50 });
+  else map.frame([c], { minRange: 1200, pitchDeg: -55 });
 }
 
 function openWatch(w) {
-  const spot = SPOTS.find((s) => s.id === w.camera_id);
-  pick(spot || { id: w.camera_id, name: w.camera_name });
+  pick({ id: w.camera_id, name: w.camera_name });
 }
 
 // Drawing: a click drops a default box on the car; a drag draws your own.
@@ -212,9 +283,12 @@ function onKey(e) {
 onMounted(async () => {
   catalog.value = await publicCameras();
   await loadWatches();
-  const first = watches.value[0];
-  if (first) openWatch(first);
-  else pick(SPOTS[0]);
+  chooseArea(AREAS[0]);
+  offPick = store.onPick((e) => {
+    if (e.layer !== 'cameras' || !e.id) return;
+    const c = catalog.value.find((x) => x.id === e.id);
+    if (c) pick({ id: c.id });
+  });
   timers = [setInterval(() => (tick.value = Date.now()), 10000), setInterval(loadWatches, 5000)];
   offEvent = store.onEvent('car_watch.updated', loadWatches);
   window.addEventListener('keydown', onKey);
@@ -222,6 +296,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   timers.forEach(clearInterval);
   offEvent?.();
+  offPick?.();
   window.removeEventListener('keydown', onKey);
   map.clear('cameras');
   map.clear('lots');
@@ -238,7 +313,7 @@ onBeforeUnmount(() => {
       <h3>Your cars</h3>
       <div v-for="w in watches" :key="w.id" class="ae-card watch" :class="STATE[w.state]?.cls">
         <div class="ae-row">
-          <strong style="flex: 1">{{ w.label || 'Car' }} <span class="ae-muted">· {{ w.camera_name }}</span></strong>
+          <strong style="flex: 1">{{ w.label || 'Car' }} <span class="ae-muted">· {{ w.camera_name }}, {{ placeOf(w) }}</span></strong>
           <span class="pill" :class="STATE[w.state]?.cls">{{ STATE[w.state]?.text || w.state }}</span>
         </div>
         <div class="crops">
@@ -257,27 +332,40 @@ onBeforeUnmount(() => {
       </div>
     </template>
 
-    <h3>Cameras</h3>
+    <h3>Where is your car parked?</h3>
+    <div class="areas" role="group" aria-label="City">
+      <button v-for="a in AREAS" :key="a.key" type="button" class="chip" :class="{ on: area.key === a.key }" :aria-pressed="area.key === a.key" @click="chooseArea(a)">
+        {{ a.name }}
+      </button>
+    </div>
+    <p v-if="area.key === 'sf'" class="ae-card note">
+      San Francisco's public cameras all point at freeways, so no parked cars are in view here yet.
+      To see Parking Guard work on a real parked car, pick a city with street or car-park cameras:
+      <a href="#" @click.prevent="chooseArea(AREAS[1])">Sydney</a> ({{ timeIn(AREAS[1].tz) }} there) or
+      <a href="#" @click.prevent="chooseArea(AREAS[2])">Spokane</a> ({{ timeIn(AREAS[2].tz) }} there).
+    </p>
+
+    <h3>Cameras in {{ area.name }} <span class="ae-muted small">· {{ localTime }} there</span></h3>
     <input v-model="query" type="search" placeholder="Find any public camera…" aria-label="Find a camera" style="width: 100%; box-sizing: border-box" />
     <ul v-if="results.length" class="spots">
       <li v-for="c in results" :key="c.id">
-        <button type="button" @click="pick({ id: c.id, name: c.name.replace(/\s*\[.*\]$/, ''), place: c.city })">
+        <button type="button" @click="pick({ id: c.id, name: cleanName(c.name) })">
           <span>{{ c.name }}</span><small>{{ c.city }} · {{ c.provider }}</small>
         </button>
       </li>
     </ul>
-    <template v-else>
-      <div v-for="(list, g) in groups" :key="g">
-        <p class="group">{{ g }}</p>
-        <ul class="spots">
-          <li v-for="s in list" :key="s.id">
-            <button type="button" :class="{ on: camera?.id === s.id }" @click="pick(s)">
-              <span>{{ s.name }}</span><small>{{ s.place }}</small>
-            </button>
-          </li>
-        </ul>
-      </div>
-    </template>
+    <ul v-else class="spots">
+      <li v-for="c in areaCameras" :key="c.id">
+        <button type="button" :class="{ on: camera?.id === c.id }" @click="pick({ id: c.id })">
+          <span>{{ SPOT_BY_ID[c.id]?.name || cleanName(c.name) }}</span>
+          <small>
+            <b v-if="SPOT_BY_ID[c.id]" class="tag">{{ SPOT_BY_ID[c.id].kind }} · parked cars in view</b>
+            <template v-else>{{ c.provider }} · {{ (metersBetween(area, c) / 1000).toFixed(1) }} km</template>
+          </small>
+        </button>
+      </li>
+      <li v-if="!areaCameras.length" class="ae-muted small">No public cameras listed here.</li>
+    </ul>
     <button class="ae-btn" type="button" style="margin-top: 10px" @click="showWall = !showWall">
       {{ showWall ? 'Show map' : 'Show camera' }}
     </button>
@@ -287,7 +375,7 @@ onBeforeUnmount(() => {
         <div class="stage-head">
           <div>
             <strong>{{ camera.title }}</strong>
-            <span class="ae-muted"> · {{ camera.place }} · {{ camera.provider }}</span>
+            <span class="ae-muted"> · {{ camera.place }} · {{ localTime }} local · {{ camera.provider }}</span>
           </div>
           <span class="live">● LIVE</span>
           <button class="ae-btn" type="button" @click="showWall = false">Map</button>
@@ -316,9 +404,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.small { font-size: 12px; }
-.group { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: #9aa7b8; }
-.spots { list-style: none; margin: 4px 0 0; padding: 0; }
+.small { font-size: 12px; font-weight: 400; }
+.areas { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { all: unset; cursor: pointer; font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); color: #cbd5e1; }
+.chip:hover { background: rgba(255, 255, 255, 0.06); }
+.chip.on { background: rgba(59, 130, 246, 0.22); border-color: #3b82f6; color: #fff; }
+.chip:focus-visible { outline: 2px solid #3b82f6; }
+.note { font-size: 12.5px; line-height: 1.5; margin-top: 10px; }
+.note a { color: #60a5fa; }
+.tag { font-weight: 600; color: #fbbf24; }
+.spots { list-style: none; margin: 6px 0 0; padding: 0; max-height: 42vh; overflow-y: auto; }
 .spots button {
   all: unset; cursor: pointer; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; padding: 7px 10px; border-radius: 8px;
 }
