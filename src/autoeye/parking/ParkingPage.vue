@@ -167,6 +167,19 @@ function chooseArea(a, { open = true } = {}) {
   else map.frame([a], { minRange: a.radiusM * 1.6, pitchDeg: -55 });
 }
 
+const areaOf = (w) => SPOT_BY_ID[w.camera_id]?.area || (w.point ? nearestArea(w.point) : null);
+const inArea = (w) =>
+  area.value.key === 'other' ? w.point && metersBetween(area.value, w.point) <= area.value.radiusM : areaOf(w)?.key === area.value.key;
+const localWatches = computed(() => watches.value.filter(inArea));
+const elsewhere = computed(() => {
+  const out = new Map();
+  for (const w of watches.value) {
+    const a = areaOf(w);
+    if (!a || inArea(w)) continue;
+    out.set(a.key, { area: a, count: (out.get(a.key)?.count || 0) + 1 });
+  }
+  return [...out.values()];
+});
 const placeOf = (w) => SPOT_BY_ID[w.camera_id]?.area.name || (w.point ? nearestArea(w.point).name : '');
 
 function nearestArea(p) {
@@ -314,9 +327,24 @@ onBeforeUnmount(() => {
     <p class="ae-muted">Pick a camera, then click a parked car to watch it. AutoEye checks every new picture and alerts you in ASI:One if the car leaves.</p>
     <p v-if="error" class="ae-alert" role="alert">{{ error }}</p>
 
-    <template v-if="watches.length">
-      <h3>Your cars</h3>
-      <div v-for="w in watches" :key="w.id" class="ae-card watch" :class="STATE[w.state]?.cls">
+    <h3>Where is your car parked?</h3>
+    <div class="areas" role="group" aria-label="City">
+      <button v-for="a in AREAS" :key="a.key" type="button" class="chip" :class="{ on: area.key === a.key }" :aria-pressed="area.key === a.key" @click="chooseArea(a)">
+        {{ a.name }}
+      </button>
+    </div>
+    <p v-if="area.key === 'sf'" class="ae-card note">
+      <template v-if="area.lotName">No public camera can see <b>{{ area.lotName }}</b>. </template>
+      San Francisco's public cameras all point at freeways, so there are no parked cars to watch here yet.
+      To try it on a real parked car, pick
+      <a href="#" @click.prevent="chooseArea(AREAS[1])">Sydney</a> ({{ timeIn(AREAS[1].tz) }} there) or
+      <a href="#" @click.prevent="chooseArea(AREAS[2])">Spokane</a> ({{ timeIn(AREAS[2].tz) }} there).
+    </p>
+    <p v-else-if="area.lotName" class="ae-card note">Showing public cameras near <b>{{ area.lotName }}</b>.</p>
+
+    <template v-if="localWatches.length">
+      <h3>Your cars in {{ area.name }}</h3>
+      <div v-for="w in localWatches" :key="w.id" class="ae-card watch" :class="STATE[w.state]?.cls">
         <div class="ae-row">
           <strong style="flex: 1">{{ w.label || 'Car' }} <span class="ae-muted">· {{ w.camera_name }}, {{ placeOf(w) }}</span></strong>
           <span class="pill" :class="STATE[w.state]?.cls">{{ STATE[w.state]?.text || w.state }}</span>
@@ -336,21 +364,11 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </template>
-
-    <h3>Where is your car parked?</h3>
-    <div class="areas" role="group" aria-label="City">
-      <button v-for="a in AREAS" :key="a.key" type="button" class="chip" :class="{ on: area.key === a.key }" :aria-pressed="area.key === a.key" @click="chooseArea(a)">
-        {{ a.name }}
-      </button>
-    </div>
-    <p v-if="area.lotName" class="ae-card note">
-      Showing public cameras near <b>{{ area.lotName }}</b>.
-    </p>
-    <p v-if="area.key === 'sf'" class="ae-card note">
-      San Francisco's public cameras all point at freeways, so no parked cars are in view here yet.
-      To see Parking Guard work on a real parked car, pick a city with street or car-park cameras:
-      <a href="#" @click.prevent="chooseArea(AREAS[1])">Sydney</a> ({{ timeIn(AREAS[1].tz) }} there) or
-      <a href="#" @click.prevent="chooseArea(AREAS[2])">Spokane</a> ({{ timeIn(AREAS[2].tz) }} there).
+    <p v-if="elsewhere.length" class="ae-muted small">
+      You also watch cars in
+      <template v-for="(e, i) in elsewhere" :key="e.area.key"
+        >{{ i ? ', ' : '' }}<a href="#" class="link" @click.prevent="chooseArea(e.area)">{{ e.area.name }} ({{ e.count }})</a></template
+      >.
     </p>
 
     <h3>Cameras in {{ area.name }} <span class="ae-muted small">· {{ localTime }} there</span></h3>
@@ -419,7 +437,7 @@ onBeforeUnmount(() => {
 .chip.on { background: rgba(59, 130, 246, 0.22); border-color: #3b82f6; color: #fff; }
 .chip:focus-visible { outline: 2px solid #3b82f6; }
 .note { font-size: 12.5px; line-height: 1.5; margin-top: 10px; }
-.note a { color: #60a5fa; }
+.note a, .link { color: #60a5fa; }
 .tag { font-weight: 600; color: #fbbf24; }
 .spots { list-style: none; margin: 6px 0 0; padding: 0; max-height: 42vh; overflow-y: auto; }
 .spots button {
