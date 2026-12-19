@@ -53,3 +53,23 @@ Use a separate HTTPS AE_DROP_ORIGIN and a private AE_SESSION_SECRET of at least 
 The default scan and privacy paths stay local. Hosted media and BAND are disabled by default. No marketplace, event credits or external accounts are required for these tests. AIsa comparison is a separately gated staging adapter, tested with a mock transport. Runware request construction is local only. The production scan never submits media to either service. Unverified imagery is withheld. The optional business directory is disabled.
 
 BAND uses role-specific keys and the room settings in the team guide. The envelope carries opaque IDs. A failed or disabled handoff falls back to Fetch and the dispatch row records fetch_fallback. Public listings, paired live ASI:One, real BAND delivery and hosted inference require independent verification.
+
+## Person C Agentverse mailboxes
+
+Run these commands from the repository root on the identity host. The check requires the existing files under `AE_ROOT/recovery-seeds` or the corresponding `AE_SEED_<ROLE>` secrets. It refuses an address that differs from the committed release record.
+
+```sh
+python scripts/recovery_mailboxes.py check
+# Supply AGENTVERSE_API_KEY to this command through a secret manager.
+python scripts/recovery_mailboxes.py publish
+```
+
+The publisher reuses matching registrations and saves verified handles and profile URLs. Use `--role vision`, `--role privacy` or `--role evidence` to retry one role. Run one process per registered role in separate terminals or under a process supervisor. The listeners do not need the API key.
+
+```sh
+python scripts/recovery_mailboxes.py run --role vision
+python scripts/recovery_mailboxes.py run --role privacy
+python scripts/recovery_mailboxes.py run --role evidence
+```
+
+These public demos use synthetic inputs, an isolated worker directory and API-only discovery. Keep their identity host online. Complete the independent delivery, search, second-account and event checks in [the publication guide](../../docs/publishing-agents.md) before marking a profile published.

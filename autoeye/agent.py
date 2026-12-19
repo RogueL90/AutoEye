@@ -285,6 +285,8 @@ def create_agent(role: Role, responder: Responder | None = None, on_notice=None)
         kwargs["handle"] = handle
     if mode == "mailbox":
         kwargs["mailbox"] = True
+        # Public traffic comes through the mailbox. Keep SDK inspection local.
+        kwargs["host"] = "127.0.0.1"
     else:
         kwargs["endpoint"] = [f"http://127.0.0.1:{port}/submit"]
     agent = Agent(**kwargs)
