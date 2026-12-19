@@ -283,7 +283,12 @@ function onKey(e) {
 onMounted(async () => {
   catalog.value = await publicCameras();
   await loadWatches();
-  chooseArea(AREAS[0]);
+  // Coming from Parking → "Watch my car here": centre on that lot.
+  const lot = store.params?.lot;
+  if (lot && Number.isFinite(lot.lat) && Number.isFinite(lot.lon)) {
+    const home = nearestArea(lot);
+    chooseArea({ ...home, name: home.name, lotName: lot.name, lat: lot.lat, lon: lot.lon, radiusM: Math.min(home.radiusM, 4000) }, { open: false });
+  } else chooseArea(AREAS[0]);
   offPick = store.onPick((e) => {
     if (e.layer !== 'cameras' || !e.id) return;
     const c = catalog.value.find((x) => x.id === e.id);
@@ -338,6 +343,9 @@ onBeforeUnmount(() => {
         {{ a.name }}
       </button>
     </div>
+    <p v-if="area.lotName" class="ae-card note">
+      Showing public cameras near <b>{{ area.lotName }}</b>.
+    </p>
     <p v-if="area.key === 'sf'" class="ae-card note">
       San Francisco's public cameras all point at freeways, so no parked cars are in view here yet.
       To see Parking Guard work on a real parked car, pick a city with street or car-park cameras:

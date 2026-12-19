@@ -65,6 +65,12 @@ async function load() {
   }
 }
 
+// Open Parking Guard centred on the chosen lot.
+function watchHere() {
+  const item = items.value.find((i) => i.lot.id === selected.value) || best.value;
+  store.go('parking', { lot_id: item?.lot.id, lot: item && { name: item.lot.name, lat: item.lot.point.lat, lon: item.lot.point.lon } });
+}
+
 function pick(item) {
   selected.value = item.lot.id;
   render();
@@ -123,7 +129,7 @@ onBeforeUnmount(() => {
       <span><b class="zone est"></b> estimated camera view</span>
     </div>
     <p v-if="best" class="ae-muted">Report counts are context, not a prediction. Camera coverage is from the AutoEye camera map.</p>
-    <button v-if="best" class="ae-btn primary" type="button" @click="store.go('parking', { lot_id: selected })">Watch my car here</button>
+    <button v-if="best" class="ae-btn primary" type="button" @click="watchHere">Watch my car here</button>
   </section>
 </template>
 
