@@ -1,0 +1,16 @@
+# AutoEye shared Python 3.11 environment (A resolves the lock).
+# Domain owners add: -r parking/requirements.in, -r recovery/requirements.in
+uagents==0.27.0
+fastapi
+uvicorn
+pydantic>=2
+python-multipart
+python-dotenv
+httpx
+shapely>=2.0
+pyproj
+cryptography
+pytest
+pytest-asyncio
+Pillow>=10.4
+-r recovery/requirements.in

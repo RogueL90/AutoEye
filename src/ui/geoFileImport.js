@@ -1,0 +1,635 @@
+/** Session-local file controls, serial loading and application-owned navigation. */
+import {
+  GeoImportError,
+  MAX_IMPORTED_FILES,
+  loadGeoFile,
+} from '../data/geoFileImport.js';
+import {
+  importedDrawingPoints,
+  removeImportedDrawing,
+  showImportedDrawing,
+} from '../data/geoImportPins.js';
+import { markRaw } from 'vue';
+import { formatNumber, t, tn, translateKnown } from '../i18n/index.js';
+import { flyToFootprint } from './flyToDataSource.js';
+import { createAreaHighlight } from './areaHighlight.js';
+import {
+  canvasOf,
+  findCamera,
+  findFrame,
+  findGlobe,
+} from '../render/rendererOf.js';
+
+/** Every position of a GeoJSON geometry, `[lon, lat, 0]`. */
+function geometryPoints(geometry) {
+  const out = [];
+  const walk = (c) => {
+    if (typeof c?.[0] === 'number') out.push([c[0], c[1], 0]);
+    else if (Array.isArray(c)) for (const kid of c) walk(kid);
+  };
+  if (geometry?.type === 'GeometryCollection')
+    for (const part of geometry.geometries) walk(part.coordinates);
+  else walk(geometry?.coordinates);
+  return out;
+}
+
+/** Fly to the whole footprint of one imported file's drawing. */
+const flyToDrawing = (viewer, drawing, options) =>
+  flyToFootprint(viewer, importedDrawingPoints(drawing), options);
+
+// One color per file, in import order, from the whiteboard palette.
+const COLORS = ['#39d0ff', '#ffb547', '#5dff9f', '#ff6b6b', '#8be9ff'];
+
+/** An import error's values, with its counts and limits in local numerals. */
+function localizedValues(values) {
+  return Object.fromEntries(
+    Object.entries(values || {}).map(([name, value]) => [
+      name,
+      typeof value === 'number' ? formatNumber(value) : value,
+    ]),
+  );
+}
+
+/**
+ * Run the Import control.
+ * @param {{viewer: object, load?: Function, document?: Document,
+ *   publish?: Function, connect?: Function}} deps
+ *   `load(file, {viewer, color})` defaults to `loadGeoFile`; tests pass a double.
+ *   `publish({files, rows, hint})` hands the files with their features, the
+ *   file list and hint to the views that render them.
+ *   `connect(actions)` answers the view's pick and row buttons
+ *   and returns their disconnect.
+ * @returns {{destroy: Function, importFiles: Function, list: Function,
+ *   setVisible: Function, flyTo: Function, remove: Function, drawn: Function,
+ *   features: Function, featureAtHit: Function, flyToFeature: Function,
+ *   diagnostics: Function}|null}
+ */
+export function initGeoFileImport({
+  viewer,
+  load = loadGeoFile,
+  document: doc = globalThis.document,
+  flyToSource = flyToDrawing,
+  navigation = null,
+  ground = null,
+  subscribeMapSource = null,
+  publish = () => {},
+  connect = () => () => {},
+  highlight: givenHighlight = null,
+}) {
+  // A page without the Import control (the Tools panel omitted, in
+  // LayerPanelsView) has no file import.
+  if (!viewer || !doc?.getElementById('geo-import-button')) return null;
+
+  const imports = [];
+  const listeners = [];
+  let queue = Promise.resolve();
+  let seq = 0;
+  let colorAt = 0;
+  let destroyed = false;
+  let dragDepth = 0;
+  let cameraIntent = 0;
+  let hint = '';
+  const lifetime = new AbortController();
+  let removeMapSource;
+
+  const listen = (target, type, listener, options) => {
+    if (!target?.addEventListener) return;
+    target.addEventListener(type, listener, options);
+    listeners.push([target, type, listener, options]);
+  };
+  const setHint = (text) => {
+    hint = text || '';
+    present();
+  };
+  const render = () => findFrame(viewer)?.requestRender('geo-import');
+  let groundTimer,
+    groundQueued = false,
+    groundAgain = false;
+  const groundRemovers = [];
+  const scheduleGround = () => {
+    if (destroyed || !imports.length) return;
+    if (groundQueued) {
+      groundAgain = true;
+      return;
+    }
+    clearTimeout(groundTimer);
+    groundTimer = setTimeout(() => {
+      groundQueued = true;
+      queue = queue
+        .catch(() => {})
+        .then(async () => {
+          try {
+            for (const item of imports) {
+              if (destroyed) return;
+              if (item.visible) await item.refreshGround?.(lifetime.signal);
+            }
+            render();
+          } catch {
+            if (!destroyed)
+              setHint(
+                t(
+                  'Ground heights could not be refreshed. Try the file again when the map has loaded.',
+                ),
+              );
+          } finally {
+            groundQueued = false;
+            if (groundAgain) {
+              groundAgain = false;
+              scheduleGround();
+            }
+          }
+        });
+    }, 200);
+  };
+  removeMapSource = subscribeMapSource?.(scheduleGround);
+  const camera = findCamera(viewer);
+  if (camera) groundRemovers.push(camera.on('moveEnd', scheduleGround));
+  // Terrain tiles finishing loading: the queue running dry, once each time.
+  let terrainPending = null;
+  const globe = findGlobe(viewer);
+  if (globe)
+    groundRemovers.push(
+      globe.on('progress', (progress) => {
+        const pending = progress.terrainPending;
+        if (pending === terrainPending) return;
+        terrainPending = pending;
+        if (!pending) scheduleGround();
+      }),
+    );
+
+  /**
+   * One file's features as areas: `import:<file>:<index>` ids, the file they
+   * came from, and their name as their only property. Kept per drawing.
+   */
+  function featuresOf(item) {
+    if (!item?.drawing?.features) return [];
+    if (item.features) return item.features;
+    item.features = Object.freeze(
+      item.drawing.features().map((feature) =>
+        Object.freeze({
+          id: `import:${item.id}:${feature.index}`,
+          index: feature.index,
+          kind: feature.kind,
+          geometry: feature.geometry,
+          source: { importId: item.id, name: item.name },
+          properties: feature.name ? { name: feature.name } : {},
+        }),
+      ),
+    );
+    return item.features;
+  }
+
+  /** Publish the file list and hint; the view renders them. */
+  function present() {
+    return publish({
+      // The files with their features, for the Areas tab. The feature lists
+      // stay raw: a file may hold twenty thousand.
+      files: imports.map((item) => {
+        const list = featuresOf(item);
+        return {
+          id: item.id,
+          name: item.name,
+          color: item.color,
+          visible: Boolean(item.visible),
+          count: list.length,
+          features: markRaw([...list]),
+        };
+      }),
+      rows: imports.map((item) => ({
+        id: item.id,
+        name: item.name,
+        // KML and KMZ draw with their own styles; their swatch says so
+        // instead of claiming a color the globe does not show.
+        ownStyles: item.ownStyles,
+        color: item.color,
+        title: `${item.name} — ${item.format.toUpperCase()}, ${tn(
+          item.entityCount,
+          '{count} map object',
+          '{count} map objects',
+          { count: formatNumber(item.entityCount) },
+        )}${item.ownStyles ? t(', drawn with its own styles') : ''}`,
+        actions: [
+          {
+            icon: item.visible ? 'visibility' : 'visibility_off',
+            label: item.visible
+              ? t('Hide {name}', { name: item.name })
+              : t('Show {name}', { name: item.name }),
+            action: 'toggle',
+            pressed: Boolean(item.visible),
+          },
+          {
+            icon: 'my_location',
+            label: t('Fly to {name}', { name: item.name }),
+            action: 'fly',
+          },
+          {
+            icon: 'close',
+            label: t('Remove {name}', { name: item.name }),
+            action: 'remove',
+          },
+        ],
+      })),
+      hint,
+    });
+  }
+
+  const find = (id) => imports.find((item) => item.id === id) || null;
+
+  /** Show or hide one imported file. */
+  function setVisible(id, visible) {
+    const item = find(id);
+    if (!item) return false;
+    item.visible = Boolean(visible);
+    showImportedDrawing(item.drawing, item.visible);
+    if (highlighted === id) showHighlight(item);
+    if (item.visible) scheduleGround();
+    present();
+    render();
+    return true;
+  }
+
+  // Not viewer.flyTo: it frames ground-clamped points underground until the
+  // destination's terrain has loaded (see ./flyToDataSource.js).
+  const fly = (item) => {
+    if (!item.visible) setVisible(item.id, true);
+    flyToSource(viewer, item.drawing, { ground });
+    return true;
+  };
+
+  /**
+   * Fly the camera to one imported file: an immediate navigation, so Cockpit
+   * can refuse it and the current follow/track owner is released first.
+   */
+  function flyTo(id) {
+    const item = find(id);
+    if (!item) return false;
+    if (typeof navigation?.runImmediateNavigation === 'function')
+      return (
+        navigation.runImmediateNavigation('file', () => fly(item)) !== false
+      );
+    return fly(item);
+  }
+
+  /** Stamp a deferred fly for an import batch; false when refused. */
+  const beginAutoFly = () =>
+    typeof navigation?.beginDeferredLocationNavigation === 'function'
+      ? navigation.beginDeferredLocationNavigation()
+      : null;
+  /** Re-assert the stamp right before flying; false when superseded. */
+  const autoFlyStillOwns = (generation) => {
+    if (generation === false) return false;
+    if (generation === null) return true;
+    return typeof navigation?.reassertDeferredLocationNavigation === 'function'
+      ? navigation.reassertDeferredLocationNavigation(generation) === true
+      : true;
+  };
+
+  /**
+   * Move the id counter past ids a host kept, so a new file never takes one.
+   * Reads `import-<n>` and the file part of `import:<file>:<index>`.
+   */
+  function reserveIds(ids) {
+    for (const id of Array.isArray(ids) ? ids : []) {
+      const match = /^import(?::import)?-(\d+)(?::\d+)?$/.exec(String(id));
+      if (match) seq = Math.max(seq, Number(match[1]));
+    }
+  }
+
+  /** Remove one imported file from the globe and the list. */
+  function remove(id) {
+    const at = imports.findIndex((item) => item.id === id);
+    if (at < 0) return false;
+    const [item] = imports.splice(at, 1);
+    removeImportedDrawing(item.drawing);
+    item.revoke?.();
+    if (highlighted === id) highlightFeature(null);
+    present();
+    render();
+    return true;
+  }
+
+  /**
+   * Import files, one after another. Returns one outcome per file.
+   * @param {Iterable<File>} files
+   * @param {{restore?: Array<{id: string, color: string, visible: boolean}>}}
+   *   [options] `restore[i]` gives `files[i]` back the id, color and shown
+   *   state it had before a reload, without flying the camera. An id already
+   *   in use is ignored and the file takes a fresh one.
+   * @returns {Promise<Array<{name: string, ok: boolean, id?: string,
+   *   removed?: number, error?: string}>>}
+   */
+  function importFiles(files, { restore } = {}) {
+    const list = [...(files || [])];
+    if (destroyed || !list.length) return Promise.resolve([]);
+    // Capture the user's intent when the files are chosen, including time
+    // spent waiting for an earlier batch. Later navigation must still win.
+    const generation = beginAutoFly();
+    const intent = ++cameraIntent;
+    const run = queue.then(() =>
+      importBatch(list, generation, intent, restore),
+    );
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  async function importBatch(list, generation, intent, restore) {
+    const outcomes = [];
+    if (destroyed || !list.length) return outcomes;
+    for (const [position, file] of list.entries()) {
+      if (destroyed) break;
+      const saved = Array.isArray(restore) ? restore[position] : null;
+      const fileName = String(file?.name || 'file');
+      if (imports.length >= MAX_IMPORTED_FILES) {
+        outcomes.push({
+          name: fileName,
+          ok: false,
+          error: t('At most {count} files at once — remove one first.', {
+            count: formatNumber(MAX_IMPORTED_FILES),
+          }),
+        });
+        continue;
+      }
+      setHint(t('Reading {name}…', { name: fileName }));
+      const color =
+        typeof saved?.color === 'string'
+          ? saved.color
+          : COLORS[colorAt % COLORS.length];
+      let loaded;
+      try {
+        loaded = await load(file, { viewer, color, signal: lifetime.signal });
+      } catch (error) {
+        outcomes.push({
+          name: fileName,
+          ok: false,
+          error:
+            error instanceof GeoImportError || error?.name === 'GeoImportError'
+              ? typeof error.template === 'function'
+                ? error.template(localizedValues(error.values))
+                : t(
+                    error.template || error.message,
+                    localizedValues(error.values),
+                  )
+              : t('That file could not be read.'),
+        });
+        continue;
+      }
+      if (destroyed) {
+        loaded.revoke?.();
+        break;
+      }
+      try {
+        loaded.mount?.();
+      } catch {
+        // Something in it the renderer would not draw: refused whole.
+        loaded.revoke?.();
+        outcomes.push({
+          name: fileName,
+          ok: false,
+          error: t('That file could not be read.'),
+        });
+        continue;
+      }
+      // A restored file keeps its saved id unless another file holds it; the
+      // counter moves past it so a later import never reuses it.
+      const keepId = saved && typeof saved.id === 'string' && !find(saved.id);
+      if (!saved) colorAt += 1;
+      // A restored palette colour moves the palette past it, so the next
+      // import takes the colour it would have had without the reload.
+      else if (COLORS.includes(color))
+        colorAt = Math.max(colorAt, COLORS.indexOf(color) + 1);
+      if (keepId) reserveIds([saved.id]);
+      else {
+        do seq += 1;
+        while (find(`import-${seq}`));
+      }
+      const item = {
+        id: keepId ? saved.id : `import-${seq}`,
+        source: file,
+        name: loaded.name || fileName,
+        format: loaded.format,
+        ownStyles: loaded.format === 'kml' || loaded.format === 'kmz',
+        entityCount: loaded.entityCount,
+        removed: loaded.removed || 0,
+        color,
+        visible: saved ? saved.visible !== false : true,
+        drawing: loaded.drawing,
+        revoke: loaded.revoke,
+        refreshGround: loaded.refreshGround,
+      };
+      imports.push(item);
+      if (!item.visible) showImportedDrawing(item.drawing, false);
+      present();
+      render();
+      outcomes.push({
+        name: fileName,
+        ok: true,
+        id: item.id,
+        removed: item.removed,
+      });
+      // Fly to the first file of a batch that lands, so a drop shows its
+      // result, unless something else took the camera meanwhile.
+      if (
+        !saved &&
+        outcomes.filter((o) => o.ok).length === 1 &&
+        intent === cameraIntent &&
+        autoFlyStillOwns(generation)
+      )
+        fly(item);
+    }
+    if (!destroyed) setHint(summarize(outcomes));
+    return outcomes;
+  }
+
+  // ---- controls ----------------------------------------------------------
+  // The view opens the picker; its pick and the row buttons call these.
+  // The area open in Context ▸ Areas, drawn over its file (areaHighlight.js).
+  const highlight = givenHighlight ?? createAreaHighlight(viewer);
+  let highlighted = null;
+  let highlightedIndex = null;
+  function highlightFeature(id, index) {
+    const item = id == null ? null : find(id);
+    const feature = item
+      ? featuresOf(item).find((f) => f.index === index)
+      : null;
+    highlighted = feature ? id : null;
+    highlightedIndex = feature ? index : null;
+    if (feature) showHighlight(item);
+    else highlight.show(null);
+  }
+  // A hidden file shows no highlight; shown again, its open area has it back.
+  function showHighlight(item) {
+    const feature = item.visible
+      ? featuresOf(item).find((f) => f.index === highlightedIndex)
+      : null;
+    highlight.show(feature?.geometry ?? null);
+  }
+  const disconnect = connect({
+    importGeoFiles: (files) => void importFiles(files),
+    toggleGeoImport: (id) => setVisible(id, !find(id)?.visible),
+    flyToGeoImport: flyTo,
+    removeGeoImport: remove,
+    flyToGeoImportFeature: (id, index) => handle.flyToFeature(id, index),
+    highlightGeoImportFeature: highlightFeature,
+  });
+
+  // ---- drop onto the globe ----------------------------------------------
+  const container = viewer.container;
+  const gesture = () => {
+    cameraIntent += 1;
+  };
+  listen(canvasOf(viewer) || container, 'pointerdown', gesture, {
+    passive: true,
+  });
+  listen(canvasOf(viewer) || container, 'wheel', gesture, {
+    passive: true,
+  });
+  const hasFiles = (event) =>
+    [...(event.dataTransfer?.types || [])].includes('Files');
+  const setDragging = (on) =>
+    doc.body?.classList?.toggle('gev-geo-import-drag', on);
+  listen(container, 'dragenter', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    dragDepth += 1;
+    setDragging(true);
+  });
+  listen(doc, 'dragover', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  });
+  listen(container, 'dragleave', (event) => {
+    if (!hasFiles(event)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) setDragging(false);
+  });
+  listen(doc, 'drop', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    dragDepth = 0;
+    setDragging(false);
+    const files = [...(event.dataTransfer?.files || [])];
+    if (files.length) void importFiles(files);
+  });
+
+  present();
+
+  const handle = {
+    importFiles,
+    reserveIds,
+    /** The `File` the person gave for an imported file, or null. */
+    fileBytes: (id) => find(id)?.source ?? null,
+    list: () =>
+      imports.map(({ id, name, format, entityCount, removed, visible }) => ({
+        id,
+        name,
+        format,
+        entityCount,
+        removed,
+        visible,
+      })),
+    setVisible,
+    flyTo,
+    remove,
+    /** One file's features as areas (see `featuresOf`); empty when gone. */
+    features: (id) => featuresOf(find(id)),
+    /** The file and feature a picked item belongs to, or null. */
+    featureAtHit(hit) {
+      if (!hit || typeof hit.set !== 'string') return null;
+      for (const item of imports) {
+        const ids = item.drawing?.ids;
+        if (!ids || !Object.values(ids).includes(hit.set)) continue;
+        const index = item.drawing.featureOfItem?.(hit.id);
+        return index == null ? null : { importId: item.id, index };
+      }
+      return null;
+    },
+    /** Fly to one feature of a file, as Fly to does for the whole file. */
+    flyToFeature(id, index) {
+      const item = find(id);
+      const feature = featuresOf(item).find((f) => f.index === index);
+      if (!feature) return false;
+      const go = () => {
+        if (!item.visible) setVisible(item.id, true);
+        flyToFootprint(viewer, geometryPoints(feature.geometry), { ground });
+        return true;
+      };
+      if (typeof navigation?.runImmediateNavigation === 'function')
+        return navigation.runImmediateNavigation('file', go) !== false;
+      return go();
+    },
+    /** What a file drew: its sets' ids, whether shown, and their items. */
+    drawn: (id) => {
+      const item = imports.find((entry) => entry.id === id);
+      if (!item?.drawing) return null;
+      return {
+        sets: { ...item.drawing.ids },
+        show: item.drawing.show,
+        ...item.drawing.items?.(),
+      };
+    },
+    diagnostics: () => ({
+      files: imports.length,
+      entities: imports.reduce((n, item) => n + item.entityCount, 0),
+      listeners: listeners.length,
+      destroyed,
+    }),
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      disconnect();
+      highlight.destroy();
+      lifetime.abort();
+      removeMapSource?.();
+      clearTimeout(groundTimer);
+      for (const remove of groundRemovers) remove();
+      for (const item of imports.splice(0)) {
+        removeImportedDrawing(item.drawing);
+        item.revoke?.();
+      }
+      for (const [target, type, listener, options] of listeners.splice(0))
+        target.removeEventListener(type, listener, options);
+      setDragging(false);
+      setHint('');
+      if (globalThis.window?.__gevGeoImport === handle)
+        delete globalThis.window.__gevGeoImport;
+    },
+  };
+  if (globalThis.window) globalThis.window.__gevGeoImport = handle;
+  return handle;
+}
+
+/**
+ * One line for the hint after an import batch.
+ * @param {Array<{name: string, ok: boolean, error?: string, removed?: number}>} outcomes
+ * @returns {string}
+ */
+export function summarize(outcomes) {
+  const failed = outcomes.filter((o) => !o.ok);
+  const added = outcomes.length - failed.length;
+  const parts = [];
+  if (added)
+    parts.push(
+      tn(added, 'Added {count} file.', 'Added {count} files.', {
+        count: formatNumber(added),
+      }),
+    );
+  // Import errors stay English in the outcome; they translate here.
+  const error = translateKnown(failed[0]?.error);
+  if (failed.length === 1) parts.push(`${failed[0].name}: ${error}`);
+  else if (failed.length > 1)
+    parts.push(
+      tn(
+        failed.length,
+        '{count} file could not be added ({name}: {error})',
+        '{count} files could not be added ({name}: {error})',
+        { count: formatNumber(failed.length), name: failed[0].name, error },
+      ),
+    );
+  const stripped = outcomes.reduce(
+    (n, o) => n + (o.ok ? o.removed || 0 : 0),
+    0,
+  );
+  if (added && stripped) parts.push(t('Some KML content was left out.'));
+  return parts.join(' ');
+}
